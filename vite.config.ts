@@ -28,9 +28,6 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
 
   return {
-    // Vercel serves the app from the domain root; GitHub Pages serves it from the repo path.
-    base: process.env.VERCEL ? '/' : '/the-email-signature-builder/',
-
     server: {
       port: 3000,
       host: '0.0.0.0',
