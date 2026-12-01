@@ -77,6 +77,14 @@ export function SingleSignatureEditor({ personName, initialHtml, onSave, onCance
             customFonts={fonts}
             setCustomFonts={setFonts}
             fields={fields}
+            onApplyHtml={html => {
+              try {
+                setBuilder(current => ({ ...current, ...parseHtmlToState(html).builderState }));
+                return null;
+              } catch (e: any) {
+                return `That HTML couldn’t be read: ${e?.message || 'its structure isn’t one this app made.'}`;
+              }
+            }}
           />
         </div>
       ) : (

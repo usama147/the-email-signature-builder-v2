@@ -4,7 +4,6 @@ import { CSS } from '@dnd-kit/utilities';
 import { RowItem, ContainerItem, ComponentType } from '../types';
 import { CanvasCell } from './CanvasCell';
 import { useCanvas } from './CanvasContext';
-import { SelectionToolbar } from './SelectionToolbar';
 import { itemName } from './itemMeta';
 import { useFieldContext } from '../state/FieldContext';
 
@@ -58,12 +57,23 @@ export function CanvasRow({ row }: CanvasRowProps) {
         }
       }}
     >
-      {isSelected && (
-        <SelectionToolbar id={row.id} label={isContainer ? 'Group' : 'Columns'} name={label} drag={{ ref: setActivatorNodeRef, listeners }} />
-      )}
+      <button
+        type="button"
+        ref={setActivatorNodeRef}
+        {...listeners}
+        className="canvas-guide-label canvas-row-label"
+        title="Click to select, drag to move"
+        aria-label={`Select ${isContainer ? 'group' : 'row'} ${label}`}
+        onClick={e => {
+          e.stopPropagation();
+          canvas.select(row.id);
+        }}
+      >
+        {isContainer ? 'Group' : 'Row'}{['Row', 'Columns', 'Group', 'Container'].includes(label) ? '' : ` · ${label}`}
+      </button>
       {row.cells.map(cell => (
         <div key={cell.id} style={cell.width > 0 ? { flex: `0 0 ${cell.width}px`, minWidth: 0 } : { flex: '1 1 0%', minWidth: 0 }}>
-          <CanvasCell cell={cell} canDelete={!isContainer && row.cells.length > 1} />
+          <CanvasCell cell={cell} showLabel={!isContainer} />
         </div>
       ))}
     </div>

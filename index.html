@@ -7,20 +7,16 @@
     <meta name="description" content="Design an email signature that works in Gmail, Outlook and Apple Mail, for yourself or a whole team." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script>
-      // Apply the saved or system theme before first paint so the page never flashes the wrong one.
+      // Apply the saved theme before first paint so the page never flashes the wrong one.
       (function () {
-        var theme = 'light';
+        var theme = 'liquid-glass';
         try {
-          var pref = localStorage.getItem('esb-theme');
-          var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          theme = dark ? 'dark' : 'light';
+          var saved = localStorage.getItem('app-theme');
+          if (['default', 'neomorphism', 'glassmorphism', 'liquid-glass'].indexOf(saved) > -1) theme = saved;
         } catch (e) {}
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="root"></div>

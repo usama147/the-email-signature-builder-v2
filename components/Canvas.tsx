@@ -8,11 +8,13 @@ import { useCanvas } from './CanvasContext';
 interface CanvasProps {
   rows: RowItem[];
   maxWidth: number;
+  /** Outline rows and columns and label them, so the structure is always visible. */
+  showGuides?: boolean;
   onPickTemplate?: () => void;
 }
 
 /** The editable signature. Drawn like the email output, with outlines only on hover and selection. */
-export function Canvas({ rows, maxWidth, onPickTemplate }: CanvasProps) {
+export function Canvas({ rows, maxWidth, showGuides = true, onPickTemplate }: CanvasProps) {
   const { setNodeRef, isOver } = useDroppable({ id: 'root' });
   const canvas = useCanvas();
   const rowIds = React.useMemo(() => rows.map(r => r.id), [rows]);
@@ -21,7 +23,7 @@ export function Canvas({ rows, maxWidth, onPickTemplate }: CanvasProps) {
   return (
     <div
       ref={setNodeRef}
-      className={`canvas-root relative ${isOver ? 'canvas-drop-active' : ''}`}
+      className={`canvas-root relative ${showGuides ? 'show-guides' : ''} ${isOver ? 'canvas-drop-active' : ''}`}
       style={{ width: maxWidth > 0 ? maxWidth : '100%', minHeight: 96, display: 'flex', flexDirection: 'column', gap }}
       // Links inside the signature shouldn't open while editing.
       onClickCapture={e => {

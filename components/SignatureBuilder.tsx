@@ -30,9 +30,11 @@ import {
 import { generateSignatureHtml, resolveMappings } from '../utils/htmlGenerator';
 import { FieldContextValue, FieldProvider } from '../state/FieldContext';
 import { TYPE_META, itemName, typeLabel } from './itemMeta';
+import { SelectionBar } from './SelectionToolbar';
+import { PreviewPanel } from './PreviewPanel';
 import { useToast } from './ui/Toast';
 import {
-  BookmarkIcon, CloseIcon, FolderIcon, LayersIcon, MailIcon, MonitorIcon, PhoneDeviceIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon,
+  BookmarkIcon, CloseIcon, ColumnsIcon, FolderIcon, LayersIcon, MailIcon, MonitorIcon, PhoneDeviceIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon,
 } from './ui/icons';
 
 interface SignatureBuilderProps {
@@ -56,6 +58,10 @@ interface SignatureBuilderProps {
   toolbarStart?: React.ReactNode;
   /** Shown above the canvas toolbar, e.g. the template name. */
   templateLabel?: React.ReactNode;
+  /** Who the preview is filled in for (bulk mode). */
+  personLabel?: string;
+  /** Turns edited HTML code back into the design; returns an error message or null. Omit to make the code read-only. */
+  onApplyHtml?: (html: string) => string | null;
 }
 
 const isEditableTarget = (target: EventTarget | null) => {
@@ -101,6 +107,8 @@ export function SignatureBuilder({
   onLoadTemplate,
   toolbarStart,
   templateLabel,
+  personLabel,
+  onApplyHtml,
 }: SignatureBuilderProps) {
   const { rows, maxWidth, tableProperties } = builderState;
   const toast = useToast();
@@ -110,6 +118,23 @@ export function SignatureBuilder({
   const [leftTab, setLeftTab] = useState<'add' | 'layers'>('add');
   const [mobileSheet, setMobileSheet] = useState<'add' | 'layers' | null>(null);
   const [device, setDevice] = useState<'computer' | 'phone'>('computer');
+  const [showGuides, setShowGuides] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('esb-guides') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleGuides = () => {
+    setShowGuides(current => {
+      try {
+        localStorage.setItem('esb-guides', current ? 'off' : 'on');
+      } catch {
+        // Only remembered for this visit.
+      }
+      return !current;
+    });
+  };
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [wysiwyg, setWysiwyg] = useState<{ content: string; onSave: (c: string) => void } | null>(null);
@@ -450,6 +475,9 @@ export function SignatureBuilder({
                         <PhoneDeviceIcon /> Phone
                       </button>
                     </div>
+                    <button type="button" className="btn btn-sm btn-quiet" aria-pressed={showGuides} onClick={toggleGuides} title="Show or hide the outlines of rows and columns" style={showGuides ? { background: 'var(--primary-soft)', color: 'var(--primary-soft-text)' } : undefined}>
+                      <ColumnsIcon /> Rows &amp; columns
+                    </button>
                     {toolbarStart}
                   </div>
                   <div className="flex items-center gap-1">
@@ -462,6 +490,12 @@ export function SignatureBuilder({
                     </button>
                   </div>
                 </div>
+
+                {device === 'computer' && (
+                  <div className="sticky top-0 z-20 -mx-1 bg-canvas px-1 py-1">
+                    <SelectionBar rows={rows} />
+                  </div>
+                )}
 
                 {device === 'computer' ? (
                   <div className="paper overflow-hidden">
@@ -476,8 +510,8 @@ export function SignatureBuilder({
                       <p className="mb-3">Hi Sam,</p>
                       <p className="mb-3">Thanks for your time today. I’ve attached the proposal we talked about, and I’m happy to walk you through it whenever suits you.</p>
                       <p>Best regards,</p>
-                      <div className="-mx-1 mt-4 overflow-x-auto px-1 pb-2 pt-12">
-                        <Canvas rows={rows} maxWidth={maxWidth} onPickTemplate={() => setLibraryOpen(true)} />
+                      <div className="-mx-1 mt-4 overflow-x-auto px-1 pb-2 pt-1">
+                        <Canvas rows={rows} maxWidth={maxWidth} showGuides={showGuides} onPickTemplate={() => setLibraryOpen(true)} />
                       </div>
                     </div>
                   </div>
@@ -492,7 +526,9 @@ export function SignatureBuilder({
                     </div>
                   </div>
                 )}
-                <p className="text-center text-[12px] text-ink-3">Click any part of the signature to edit it. ⌘Z undoes.</p>
+                {device === 'computer' && rows.length > 0 && (
+                  <PreviewPanel builder={builderState} customFonts={customFonts} data={fields.data} mode={mode} personLabel={personLabel} onApplyHtml={onApplyHtml} />
+                )}
               </div>
             </main>
 

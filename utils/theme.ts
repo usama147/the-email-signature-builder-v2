@@ -1,47 +1,41 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
-export type ThemePreference = 'system' | 'light' | 'dark';
-const STORAGE_KEY = 'esb-theme';
+// The app's four looks. The choice is saved under the same key the earlier version used, so it carries over.
+export type ThemeId = 'liquid-glass' | 'glassmorphism' | 'neomorphism' | 'default';
+const STORAGE_KEY = 'app-theme';
 
-const systemPrefersDark = () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+export const THEMES: { id: ThemeId; name: string; description: string }[] = [
+  { id: 'liquid-glass', name: 'Liquid Glass', description: 'Dark glass over slowly moving color' },
+  { id: 'glassmorphism', name: 'Glass', description: 'Frosted panels on a blue gradient' },
+  { id: 'neomorphism', name: 'Soft UI', description: 'Soft shadows on light grey' },
+  { id: 'default', name: 'Standard', description: 'Clean, light and simple' },
+];
 
-function readPreference(): ThemePreference {
+const isTheme = (value: unknown): value is ThemeId => THEMES.some(t => t.id === value);
+
+function readTheme(): ThemeId {
+  const current = document.documentElement.getAttribute('data-theme');
+  if (isTheme(current)) return current;
   try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    if (value === 'light' || value === 'dark') return value;
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (isTheme(saved)) return saved;
   } catch {
-    // Storage can be blocked; fall back to the system setting.
+    // Storage can be blocked; use the default.
   }
-  return 'system';
+  return 'liquid-glass';
 }
 
-function apply(pref: ThemePreference) {
-  const dark = pref === 'dark' || (pref === 'system' && systemPrefersDark());
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-}
-
-/** Light, dark, or following the computer's setting. index.html applies it before first paint. */
+/** The current theme and a way to change it. index.html applies the saved one before first paint. */
 export function useTheme() {
-  const [preference, setPreference] = useState<ThemePreference>(readPreference);
-
-  useEffect(() => {
-    apply(preference);
-    if (preference !== 'system') return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => apply('system');
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, [preference]);
-
-  const choose = useCallback((next: ThemePreference) => {
+  const [theme, setThemeState] = useState<ThemeId>(readTheme);
+  const setTheme = useCallback((next: ThemeId) => {
+    document.documentElement.setAttribute('data-theme', next);
     try {
-      if (next === 'system') localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, next);
+      localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Not saved, but still applied for this visit.
     }
-    setPreference(next);
+    setThemeState(next);
   }, []);
-
-  return { preference, choose };
+  return { theme, setTheme };
 }

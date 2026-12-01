@@ -368,3 +368,29 @@ export function addItemNear(rows: RowItem[], newItem: SignatureItem, selectedId:
     if (lastCell) return insertItem(rows, newItem, lastCell.id);
     return [...rows, wrapInContainer(newItem) as unknown as RowItem];
 }
+
+/** The chain from a top-level row down to the item, e.g. [row, column, text]. Empty if not found. */
+export function findPath(rows: RowItem[], id: string): SelectableItem[] {
+    const walkRow = (row: RowItem, trail: SelectableItem[]): SelectableItem[] | null => {
+        const here = [...trail, row];
+        if (row.id === id) return here;
+        for (const cell of row.cells) {
+            const atCell = [...here, cell];
+            if (cell.id === id) return atCell;
+            for (const item of cell.items) {
+                if (item.type === ComponentType.Row || item.type === ComponentType.Container) {
+                    const found = walkRow(item as RowItem, atCell);
+                    if (found) return found;
+                } else if (item.id === id) {
+                    return [...atCell, item];
+                }
+            }
+        }
+        return null;
+    };
+    for (const row of rows) {
+        const found = walkRow(row, []);
+        if (found) return found;
+    }
+    return [];
+}

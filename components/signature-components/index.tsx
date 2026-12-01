@@ -15,7 +15,7 @@ const chipStyle: React.CSSProperties = {
   borderRadius: 4,
   color: '#5F6672',
   background: '#F8F9FB',
-  fontFamily: 'Inter, system-ui, sans-serif',
+  fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
   fontSize: 12,
   fontWeight: 500,
   lineHeight: '18px',
@@ -92,7 +92,7 @@ export const ImageComponent: React.FC<ImageItem> = (item) => {
         borderRadius: 6,
         background: '#F8F9FB',
         color: '#5F6672',
-        fontFamily: 'Inter, system-ui, sans-serif',
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
         fontSize: 11,
         fontWeight: 500,
       }}

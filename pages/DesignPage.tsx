@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { parseHtmlToState } from '../utils/htmlParser';
 import { AppHeader, SINGLE_STEPS, TEAM_STEPS } from '../components/AppHeader';
 import { SignatureBuilder } from '../components/SignatureBuilder';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon, RedoIcon, UndoIcon } from '../components/ui/icons';
@@ -43,6 +44,18 @@ export function DesignPage() {
     labelFor: fieldLabel,
   }), [project?.mode, project?.csv?.headers, previewData, updateProject]);
 
+  const { setCustomFonts } = ctx;
+  const applyHtml = useCallback((html: string): string | null => {
+    try {
+      const { builderState, customFonts: parsedFonts } = parseHtmlToState(html);
+      setBuilder(current => ({ ...current, ...builderState }));
+      if (parsedFonts.length) setCustomFonts(current => [...current, ...parsedFonts.filter(f => !current.some(c => c.rawCss && c.rawCss === f.rawCss))]);
+      return null;
+    } catch (e: any) {
+      return `That HTML couldn’t be read: ${e?.message || 'its structure isn’t one this app made.'}`;
+    }
+  }, [setBuilder, setCustomFonts]);
+
   if (!project) return null;
   const isTeam = project.mode === 'bulk';
   const templateName = PRESETS.find(p => p.id === project.templateId)?.name;
@@ -86,6 +99,8 @@ export function DesignPage() {
         setSavedTemplates={ctx.setSavedTemplates}
         onLoadTemplate={applyTemplate}
         toolbarStart={isTeam ? <PersonSwitcher /> : undefined}
+        personLabel={isTeam && previewData ? displayNameFor(previewData, 'this person') : undefined}
+        onApplyHtml={isTeam ? undefined : applyHtml}
         templateLabel={templateName && !project.editedSinceTemplate ? <span className="hidden text-[12px] text-ink-3 xl:inline">{templateName}</span> : undefined}
       />
     </>

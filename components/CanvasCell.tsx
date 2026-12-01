@@ -6,7 +6,6 @@ import { Cell, SignatureItem, RowItem, ComponentType } from '../types';
 import { TextComponent, ImageComponent, SocialsComponent, IconsComponent, SpacerComponent, DividerComponent, ButtonComponent } from './signature-components';
 import { CanvasRow } from './CanvasRow';
 import { useCanvas } from './CanvasContext';
-import { SelectionToolbar } from './SelectionToolbar';
 import { itemName, typeLabel } from './itemMeta';
 import { useFieldContext } from '../state/FieldContext';
 
@@ -70,7 +69,6 @@ function ItemNode({ item, horizontal }: { item: SignatureItem; horizontal: boole
         >
           {content}
         </div>
-        {isSelected && <SelectionToolbar id={item.id} label={kind} name={name} horizontal={horizontal} />}
       </div>
     </div>
   );
@@ -78,10 +76,11 @@ function ItemNode({ item, horizontal }: { item: SignatureItem; horizontal: boole
 
 interface CanvasCellProps {
   cell: Cell;
-  canDelete: boolean;
+  /** Groups have a single column, so their column label adds nothing. */
+  showLabel: boolean;
 }
 
-export function CanvasCell({ cell, canDelete }: CanvasCellProps) {
+export function CanvasCell({ cell, showLabel }: CanvasCellProps) {
   const canvas = useCanvas();
   const { setNodeRef, isOver } = useDroppable({ id: cell.id });
   const itemIds = React.useMemo(() => cell.items.map(i => i.id), [cell.items]);
@@ -128,8 +127,18 @@ export function CanvasCell({ cell, canDelete }: CanvasCellProps) {
         canvas.select(cell.id);
       }}
     >
-      {isSelected && (
-        <SelectionToolbar id={cell.id} label="Column" name={cell.displayName || 'Column'} allowMove={false} allowDuplicate={false} allowDelete={canDelete} />
+      {showLabel && (
+        <button
+          type="button"
+          className="canvas-guide-label canvas-cell-label"
+          aria-label={`Select column ${cell.displayName || ''}`.trim()}
+          onClick={e => {
+            e.stopPropagation();
+            canvas.select(cell.id);
+          }}
+        >
+          {cell.displayName || 'Column'}
+        </button>
       )}
       <SortableContext items={itemIds} strategy={isRow ? horizontalListSortingStrategy : verticalListSortingStrategy}>
         {cell.items.length > 0 ? (

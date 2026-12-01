@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Route } from '../utils/router';
 import { useProject } from '../state/ProjectContext';
-import { useTheme, ThemePreference } from '../utils/theme';
-import { CheckIcon, MoonIcon, SignatureIcon, SunIcon, SystemIcon } from './ui/icons';
+import { ThemeDialog } from './ThemeDialog';
+import { CheckIcon, PaletteIcon, SignatureIcon } from './ui/icons';
 
 export interface Step {
   label: string;
@@ -22,23 +22,15 @@ export const TEAM_STEPS: Step[] = [
   { label: 'Get signatures', route: '/team/get' },
 ];
 
-const THEME_ORDER: ThemePreference[] = ['system', 'light', 'dark'];
-const THEME_LABEL: Record<ThemePreference, string> = { system: 'Match my computer', light: 'Light', dark: 'Dark' };
-
-function ThemeButton() {
-  const { preference, choose } = useTheme();
-  const next = THEME_ORDER[(THEME_ORDER.indexOf(preference) + 1) % THEME_ORDER.length];
-  const Icon = preference === 'light' ? SunIcon : preference === 'dark' ? MoonIcon : SystemIcon;
+function AppearanceButton() {
+  const [open, setOpen] = useState(false);
   return (
-    <button
-      type="button"
-      className="btn btn-quiet btn-icon"
-      onClick={() => choose(next)}
-      aria-label={`Theme: ${THEME_LABEL[preference]}. Switch to ${THEME_LABEL[next]}`}
-      title={`Theme: ${THEME_LABEL[preference]}`}
-    >
-      <Icon />
-    </button>
+    <>
+      <button type="button" className="btn btn-quiet btn-icon" onClick={() => setOpen(true)} aria-label="Appearance" title="Appearance">
+        <PaletteIcon />
+      </button>
+      {open && <ThemeDialog onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -115,7 +107,7 @@ export function AppHeader({ title, steps, current, right }: AppHeaderProps) {
 
       <div className="flex flex-none items-center justify-end gap-1 sm:min-w-0 sm:flex-1">
         {right}
-        <ThemeButton />
+        <AppearanceButton />
       </div>
     </header>
   );
