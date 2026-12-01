@@ -38,20 +38,6 @@ const formatTelLink = (phoneNumber: string): string => {
     return `tel:${cleanedNumber}`;
 }
 
-/**
- * Turns what people type into a working link: phone numbers become tel:, email addresses mailto:,
- * and bare domains like "example.com" get https://. Links that already have a scheme are left alone.
- */
-export const toHref = (value: string, asTel = false): string => {
-    const raw = (value || '').trim();
-    if (!raw) return '';
-    if (asTel) return formatTelLink(raw);
-    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('#') || raw.startsWith('/')) return raw;
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) return `mailto:${raw}`;
-    if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(raw)) return `https://${raw}`;
-    return raw;
-};
-
 // Escapes a value for use as HTML text or inside a double-quoted attribute.
 export const escapeHtml = (text: string): string =>
     String(text ?? '')
@@ -161,7 +147,7 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
       }
 
       if (link) {
-          const finalLink = toHref(link, formatLinkAsTel);
+          const finalLink = formatLinkAsTel ? formatTelLink(link) : link;
           const linkStyle = `text-decoration: none; ${style}`;
           const telAttr = (isEditable && formatLinkAsTel) ? ' data-editable-tel="true"' : '';
           return `<a href="${escapeHtml(finalLink)}" target="_blank" style="${linkStyle}"${telAttr}${editableAttr}>${htmlContent}</a>`;
@@ -170,15 +156,13 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
     }
     case ComponentType.Image: {
       const { src, alt, width, link, formatLinkAsTel } = item as ImageItem;
-      // An image with no address would show as a broken picture in the email, so it is left out.
-      if (!src || !src.trim()) return '';
-      const imgSrc = src;
+      const imgSrc = src || `https://via.placeholder.com/${width}`;
       const imgTag = `<img src="${escapeHtml(imgSrc)}" alt="${encodeHtmlEntities(escapeHtml(alt))}" width="${width}" border="0" style="display: block; border: 0; max-width: 100%;" />`;
       if (link) {
         if (isEditable && formatLinkAsTel) {
             return imgTag;
         }
-        const finalLink = toHref(link, formatLinkAsTel);
+        const finalLink = formatLinkAsTel ? formatTelLink(link) : link;
         return `<a href="${escapeHtml(finalLink)}" target="_blank">${imgTag}</a>`;
       }
       return imgTag;
@@ -225,7 +209,7 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
               iconHtml = `<img src="${escapeHtml(prebuiltIconUrl('social', link.network, iconColor, link.width, link.height))}" width="${link.width}" height="${link.height}" alt="${link.network} icon" border="0" style="display: block; border: 0;" />`;
           }
           
-          const finalLink = escapeHtml(toHref(link.url, link.formatLinkAsTel));
+          const finalLink = escapeHtml(link.formatLinkAsTel ? formatTelLink(link.url) : link.url);
           
           if (link.text) {
                const textStyle = `${labelStyle} padding-left: ${labelGapValue}px; text-decoration: none;`;
@@ -291,7 +275,7 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
               iconHtml = `<img src="${escapeHtml(prebuiltIconUrl('contact', link.icon, iconColor, link.width, link.height))}" width="${link.width}" height="${link.height}" alt="${link.icon} icon" border="0" style="display: block; border: 0;" />`;
           }
           
-          const finalLink = escapeHtml(toHref(link.url, link.formatLinkAsTel));
+          const finalLink = escapeHtml(link.formatLinkAsTel ? formatTelLink(link.url) : link.url);
           
           if (link.text) {
                const textStyle = `${labelStyle} padding-left: ${labelGapValue}px; text-decoration: none;`;
@@ -333,7 +317,7 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
     case ComponentType.Button: {
         const { text, link, backgroundColor, textColor, fontSize, fontWeight, borderRadius, fontFamily, formatLinkAsTel } = item as ButtonItem;
         const fontStack = getFontStack(fontFamily);
-        const finalLink = toHref(link, formatLinkAsTel);
+        const finalLink = formatLinkAsTel ? formatTelLink(link) : link;
         
         const { style: bgStyle, bgcolorAttr } = getBackgroundProps(backgroundColor);
 
@@ -535,89 +519,76 @@ ${fontStyleBlock}
   `.trim();
 }
 
-export interface ResolveOptions {
-    /** Leave out parts whose field is empty, e.g. no phone line for someone without a phone number. */
-    pruneEmpty?: boolean;
-}
-
-export function resolveMappings(rows: RowItem[], data: Record<string, string>, options: ResolveOptions = {}): RowItem[] {
+export function resolveMappings(rows: RowItem[], data: Record<string, string>): RowItem[] {
     const clonedRows: RowItem[] = JSON.parse(JSON.stringify(rows));
-    const { pruneEmpty = false } = options;
 
-    // An empty value is a real value (e.g. no mobile number), so only a missing field falls back to the template.
-    const resolveValue = (value: any, mappingKey: string): string | null => {
+    // An empty CSV value is a real value (e.g. no mobile number), so only a missing column falls back to the template.
+    const resolveValue = (value: any, mappingKey: string, data: Record<string, string>): string | null => {
         const column = value[mappingKey];
         if (column && data[column] !== undefined && data[column] !== null) {
-            return String(data[column]);
+            return data[column];
         }
         return null;
-    };
-    const isBlank = (value: string | null) => value !== null && value.trim() === '';
-
-    // Returns false when the item should be left out of the signature.
-    const resolveItem = (item: SignatureItem): boolean => {
-        switch (item.type) {
-            case ComponentType.Row:
-            case ComponentType.Container:
-                return resolveStructure(item as RowItem);
-            case ComponentType.Text: {
-                // Text content may be HTML, so field values are escaped here to keep them plain text.
-                const mappedContent = resolveValue(item, 'contentMapping');
-                if (pruneEmpty && isBlank(mappedContent)) return false;
-                item.content = mappedContent !== null ? escapeHtml(mappedContent) : item.content;
-                item.link = resolveValue(item, 'linkMapping') ?? item.link;
-                return true;
-            }
-            case ComponentType.Image: {
-                const src = resolveValue(item, 'srcMapping');
-                item.src = src ?? item.src;
-                item.link = resolveValue(item, 'linkMapping') ?? item.link;
-                if (pruneEmpty && !(item.src || '').trim()) return false;
-                return true;
-            }
-            case ComponentType.Button: {
-                const text = resolveValue(item, 'textMapping');
-                if (pruneEmpty && isBlank(text)) return false;
-                item.text = text ?? item.text;
-                item.link = resolveValue(item, 'linkMapping') ?? item.link;
-                return true;
-            }
-            case ComponentType.Socials:
-            case ComponentType.Icons: {
-                const links = (item.links as (SocialLink | IconLink)[]).filter(link => {
-                    const url = resolveValue(link, 'urlMapping');
-                    const text = resolveValue(link, 'textMapping');
-                    const customIcon = link.iconType === 'custom' ? resolveValue(link, 'customIconUrlMapping') : null;
-                    if (pruneEmpty && (isBlank(url) || isBlank(text) || isBlank(customIcon))) return false;
-                    link.url = url ?? link.url;
-                    link.text = text !== null ? escapeHtml(text) : link.text;
-                    if (customIcon !== null) link.customIconUrl = customIcon;
-                    return true;
-                });
-                (item as SocialsItem | IconsItem).links = links as any;
-                return !(pruneEmpty && links.length === 0);
-            }
-            default:
-                return true;
+    }
+    
+    const traverseItems = (items: SignatureItem[]) => {
+        for (const item of items) {
+             if (item.type === ComponentType.Row || item.type === ComponentType.Container) {
+                 const row = item as RowItem;
+                 for (const cell of row.cells) {
+                     traverseItems(cell.items);
+                 }
+             } else {
+                 switch (item.type) {
+                    case ComponentType.Text:
+                    {
+                        // Text content may be HTML, so CSV values are escaped here to keep them plain text.
+                        const mappedContent = resolveValue(item, 'contentMapping', data);
+                        item.content = mappedContent !== null ? escapeHtml(mappedContent) : item.content;
+                    }
+                        item.link = resolveValue(item, 'linkMapping', data) ?? item.link;
+                        break;
+                    case ComponentType.Image:
+                        item.src = resolveValue(item, 'srcMapping', data) ?? item.src;
+                        item.link = resolveValue(item, 'linkMapping', data) ?? item.link;
+                        break;
+                    case ComponentType.Button:
+                        item.text = resolveValue(item, 'textMapping', data) ?? item.text;
+                        item.link = resolveValue(item, 'linkMapping', data) ?? item.link;
+                        break;
+                    case ComponentType.Socials:
+                        item.links.forEach((link: SocialLink) => {
+                            link.url = resolveValue(link, 'urlMapping', data) ?? link.url;
+                            if (link.iconType === 'custom') {
+                                link.customIconUrl = resolveValue(link, 'customIconUrlMapping', data) ?? link.customIconUrl;
+                            }
+                        });
+                        break;
+                    case ComponentType.Icons:
+                        item.links.forEach((link: IconLink) => {
+                            link.url = resolveValue(link, 'urlMapping', data) ?? link.url;
+                            if (link.iconType === 'custom') {
+                                link.customIconUrl = resolveValue(link, 'customIconUrlMapping', data) ?? link.customIconUrl;
+                            }
+                        });
+                        break;
+                }
+             }
         }
-    };
+    }
+    
+    for (const row of clonedRows) {
+        for (const cell of row.cells) {
+            traverseItems(cell.items);
+        }
+    }
 
-    // Resolves a row or container in place. Columns that end up empty are dropped, and so is a row with none left.
-    const resolveStructure = (row: RowItem): boolean => {
-        row.cells = row.cells.filter(cell => {
-            const hadItems = cell.items.length > 0;
-            cell.items = cell.items.filter(resolveItem);
-            return !(pruneEmpty && hadItems && cell.items.length === 0);
-        });
-        return !(pruneEmpty && row.cells.length === 0);
-    };
-
-    return clonedRows.filter(resolveStructure);
+    return clonedRows;
 }
 
 export function generateBulkSignatureHtml(templateRows: RowItem[], csvData: Record<string, string>[], maxWidth: number, tableProperties: TableProperties, customFonts: CustomFont[], isEditable = false): string[] {
     return csvData.map(dataRow => {
-        const resolvedRows = resolveMappings(templateRows, dataRow, { pruneEmpty: true });
+        const resolvedRows = resolveMappings(templateRows, dataRow);
         return generateSignatureHtml(resolvedRows, maxWidth, tableProperties, customFonts, isEditable);
     });
 }

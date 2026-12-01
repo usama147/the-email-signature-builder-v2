@@ -60,21 +60,17 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
 
     return (
         <div className="relative" ref={pickerRef}>
-            <div className="flex items-center overflow-hidden rounded-lg border border-[var(--input-border)] bg-surface">
-                <button
-                    type="button"
-                    className="w-9 h-9 flex-none cursor-pointer border-r border-line"
+            <div className="flex items-center border border-[--border-color] rounded-md shadow-[--shadow-inset] transition-all duration-300">
+                <div
+                    className="w-8 h-9 rounded-l-md cursor-pointer border-r border-[--border-color]"
                     style={{ background: value }}
                     onClick={() => setDisplayColorPicker(!displayColorPicker)}
-                    aria-label="Choose a color"
-                    aria-expanded={displayColorPicker}
                 />
                 <input
                     type="text"
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
-                    aria-label="Color value"
-                    className="w-full bg-transparent px-3 py-2 text-[14px] focus:outline-none"
+                    className="w-full px-3 py-2 bg-[--surface] rounded-r-md focus:outline-none focus:ring-1 focus:ring-[--primary] focus:border-[--primary] sm:text-sm transition-all duration-300"
                 />
             </div>
             {displayColorPicker && (
@@ -110,28 +106,24 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
                                 <div className="flex flex-wrap gap-2">
                                     {savedColors.map(color => (
                                         <div key={color} className="relative group">
-                                            <button
-                                                type="button"
-                                                className="block w-7 h-7 rounded-full cursor-pointer border border-line"
+                                            <div
+                                                className="w-6 h-6 rounded-full cursor-pointer border border-[--border-color] shadow-sm"
                                                 style={{ background: color }}
-                                                aria-label={`Use saved color ${color}`}
                                                 onClick={() => {
                                                     onChange(color);
                                                     if (color.includes('gradient')) setActiveTab('gradient');
                                                 }}
                                             />
-                                            <button
-                                                type="button"
+                                            <button 
                                                 onClick={() => handleRemoveColor(color)}
-                                                aria-label={`Remove saved color ${color}`}
-                                                className="absolute -top-1 -right-1 w-4 h-4 bg-[var(--danger)] text-white text-[10px] rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                                className="absolute -top-1 -right-1 w-4 h-4 bg-[--danger] text-white text-[8px] rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 shadow-md"
                                             >&times;</button>
                                         </div>
                                     ))}
                                 </div>
                                 <button
                                     onClick={handleSaveColor}
-                                    className="w-full mt-3 text-center py-1.5 px-2 border border-transparent rounded-md shadow-sm text-xs font-semibold text-[var(--ink-button-text)] bg-[var(--ink-button)] hover:bg-[var(--ink-button-hover)] disabled:opacity-50 transition-all active:scale-95"
+                                    className="w-full mt-3 text-center py-1.5 px-2 border border-transparent rounded-md shadow-sm text-xs font-semibold text-[--primary-text] bg-[--primary] hover:bg-[--primary-hover] disabled:opacity-50 transition-all active:scale-95"
                                     disabled={savedColors.includes(value) || savedColors.length >= 10}
                                 >
                                     Save Color
@@ -141,7 +133,7 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
                     ) : (
                         <div className="space-y-3">
                             <div>
-                                <label className="field-label !text-[12px]">Start Color</label>
+                                <label className="block text-xs font-medium text-[--text-color-secondary] mb-1">Start Color</label>
                                 <div className="flex items-center gap-2">
                                     <input 
                                         type="color" 
@@ -164,7 +156,7 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
                                 </div>
                             </div>
                             <div>
-                                <label className="field-label !text-[12px]">End Color</label>
+                                <label className="block text-xs font-medium text-[--text-color-secondary] mb-1">End Color</label>
                                 <div className="flex items-center gap-2">
                                     <input 
                                         type="color" 
@@ -187,7 +179,7 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
                                 </div>
                             </div>
                             <div>
-                                <label className="field-label !text-[12px]">Direction</label>
+                                <label className="block text-xs font-medium text-[--text-color-secondary] mb-1">Direction</label>
                                 <div className="flex gap-2">
                                     <button onClick={() => { setGradientAngle(180); updateGradient(gradientStart, gradientEnd, 180); }} className={`flex-1 py-1 text-xs border rounded transition-colors ${gradientAngle === 180 ? 'bg-[--primary] text-white border-transparent' : 'bg-[--surface-secondary] border-[--border-color]'}`}>↓</button>
                                     <button onClick={() => { setGradientAngle(0); updateGradient(gradientStart, gradientEnd, 0); }} className={`flex-1 py-1 text-xs border rounded transition-colors ${gradientAngle === 0 ? 'bg-[--primary] text-white border-transparent' : 'bg-[--surface-secondary] border-[--border-color]'}`}>↑</button>
@@ -198,7 +190,7 @@ export function ColorPicker({ value, onChange, savedColors, setSavedColors, allo
                             <div className="pt-2">
                                  <button
                                     onClick={handleSaveColor}
-                                    className="w-full text-center py-2 px-2 border border-transparent rounded-md shadow-sm text-xs font-bold text-[var(--ink-button-text)] bg-[var(--ink-button)] hover:bg-[var(--ink-button-hover)] transition-all active:scale-95"
+                                    className="w-full text-center py-2 px-2 border border-transparent rounded-md shadow-sm text-xs font-bold text-[--primary-text] bg-[--primary] hover:bg-[--primary-hover] transition-all active:scale-95"
                                     disabled={savedColors.includes(value) || savedColors.length >= 10}
                                 >
                                     Save Gradient

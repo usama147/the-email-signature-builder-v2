@@ -1,55 +1,53 @@
+
 import React from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { RowItem } from '../types';
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { RowItem, TableProperties } from '../types';
 import { CanvasRow } from './CanvasRow';
-import { useCanvas } from './CanvasContext';
 
 interface CanvasProps {
   rows: RowItem[];
+  selectedItemId: string | null;
+  setSelectedItemId: (id: string | null) => void;
+  deleteItem: (id:string) => void;
+  tableProperties: TableProperties;
   maxWidth: number;
-  onPickTemplate?: () => void;
 }
 
-/** The editable signature. Drawn like the email output, with outlines only on hover and selection. */
-export function Canvas({ rows, maxWidth, onPickTemplate }: CanvasProps) {
-  const { setNodeRef, isOver } = useDroppable({ id: 'root' });
-  const canvas = useCanvas();
+export function Canvas({ rows, selectedItemId, setSelectedItemId, deleteItem, tableProperties, maxWidth }: CanvasProps) {
+  const { setNodeRef } = useDroppable({
+    id: 'root',
+  });
+
   const rowIds = React.useMemo(() => rows.map(r => r.id), [rows]);
-  const gap = canvas.tableProperties.cellSpacing || 0;
 
   return (
-    <div
-      ref={setNodeRef}
-      className={`canvas-root relative ${isOver ? 'canvas-drop-active' : ''}`}
-      style={{ width: maxWidth > 0 ? maxWidth : '100%', minHeight: 96, display: 'flex', flexDirection: 'column', gap }}
-      // Links inside the signature shouldn't open while editing.
-      onClickCapture={e => {
-        if ((e.target as HTMLElement).closest('a')) e.preventDefault();
-      }}
-      onClick={() => canvas.select(null)}
+    <div 
+        ref={setNodeRef} 
+        className={`min-h-full h-full space-y-4 p-2`}
+        style={{ width: `${maxWidth}px`}}
     >
-      <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
+       <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
         {rows.length > 0 ? (
-          rows.map(row => <CanvasRow key={row.id} row={row} />)
+            rows.map((row) => (
+                <CanvasRow
+                    key={row.id}
+                    row={row}
+                    selectedItemId={selectedItemId}
+                    setSelectedItemId={setSelectedItemId}
+                    deleteItem={deleteItem}
+                    tableProperties={tableProperties}
+                />
+            ))
         ) : (
-          <div className="canvas-empty-cell" style={{ minHeight: 140, flexDirection: 'column', gap: 10, fontSize: 13 }}>
-            <span>Your signature is empty. Click anything under “Add” to start, or drag it here.</span>
-            {onPickTemplate && (
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onPickTemplate();
-                }}
-                style={{ font: 'inherit', fontWeight: 600, color: '#3355D6', background: 'none', border: 0, cursor: 'pointer', textDecoration: 'underline' }}
-              >
-                Or start from a template
-              </button>
-            )}
-          </div>
+            <div className="flex items-center justify-center h-full text-[--text-color-light] p-10 text-center">
+                <p>Drag a 'Row' component from the sidebar to get started.</p>
+            </div>
         )}
-      </SortableContext>
+       </SortableContext>
     </div>
   );
 }

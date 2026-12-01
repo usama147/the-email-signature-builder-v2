@@ -1,12 +1,28 @@
+
 import React, { useState } from 'react';
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
-import { arrayMove, SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  DragEndEvent,
+  DragOverlay,
+  defaultDropAnimationSideEffects,
+  DropAnimation,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { RowItem, SelectableItem } from '../types';
-import { findContainerId, findItem, insertItem, removeItem } from '../utils/itemUtils';
-import { ChevronDownIcon, ChevronRightIcon, GripIcon } from './ui/icons';
-import { TYPE_META, itemName, typeLabel } from './itemMeta';
-import { useFieldContext } from '../state/FieldContext';
+import { RowItem, Cell, SignatureItem, ComponentType } from '../types';
+import { findContainerId, findItem, insertItem, removeItem, updateItem } from '../utils/itemUtils';
+import { DragHandleIcon } from './icons';
 
 interface LayerPanelProps {
   rows: RowItem[];
@@ -16,153 +32,218 @@ interface LayerPanelProps {
   setRows: (newRows: RowItem[]) => void;
 }
 
-function LayerRow({
-  item, depth, isSelected, isExpanded, hasChildren, onSelect, onToggle, onRename,
-}: {
-  item: SelectableItem; depth: number; isSelected: boolean; isExpanded: boolean; hasChildren: boolean;
-  onSelect: () => void; onToggle: () => void; onRename: (name: string) => void;
-}) {
-  const { labelFor } = useFieldContext();
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
-  const [editing, setEditing] = useState(false);
-  const name = item.type === 'cell' ? item.displayName || 'Column' : itemName(item, labelFor);
-  const [draft, setDraft] = useState(name);
-  const Icon = TYPE_META[item.type]?.icon;
+const SortableLayerItem = ({ id, children, depth = 0, isSelected, onClick, onToggle, isExpanded, hasChildren }: any) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    paddingLeft: `${depth * 12 + 8}px`,
+  };
 
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.5 : 1, paddingLeft: depth * 12 }}
-      className="group flex items-center gap-1"
+      style={style}
+      className={`flex items-center py-2 pr-2 border-b border-[--border-color] text-sm group ${isSelected ? 'bg-[--primary]/10 text-[--primary]' : 'hover:bg-[--surface-secondary] text-[--text-color-secondary]'}`}
+      onClick={onClick}
     >
-      {hasChildren ? (
-        <button type="button" onClick={onToggle} aria-label={isExpanded ? `Collapse ${name}` : `Expand ${name}`} aria-expanded={isExpanded} className="flex h-7 w-6 flex-none items-center justify-center rounded text-ink-3 hover:text-ink">
-          {isExpanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-        </button>
-      ) : (
-        <span className="w-6 flex-none" />
-      )}
-      {editing ? (
-        <input
-          autoFocus
-          aria-label="Layer name"
-          value={draft}
-          onChange={e => setDraft(e.target.value)}
-          onBlur={() => {
-            onRename(draft.trim());
-            setEditing(false);
-          }}
-          onKeyDown={e => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-            if (e.key === 'Escape') setEditing(false);
-          }}
-          className="input-field !min-h-[32px] !py-1 text-[13px]"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={onSelect}
-          onDoubleClick={() => {
-            setDraft(name);
-            setEditing(true);
-          }}
-          aria-pressed={isSelected}
-          title="Double-click to rename"
-          className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${isSelected ? 'bg-accent-soft text-accent-soft-ink font-medium' : 'text-ink-2 hover:bg-muted hover:text-ink'}`}
-        >
-          {Icon && <Icon size={15} className="flex-none opacity-80" />}
-          <span className="truncate">{name}</span>
-          {typeLabel(item) !== name && <span className={`ml-auto flex-none text-[11px] ${isSelected ? '' : 'text-ink-3'}`}>{typeLabel(item)}</span>}
-        </button>
-      )}
-      <button
-        type="button"
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        aria-label={`Reorder ${name}`}
-        className="flex h-7 w-6 flex-none cursor-grab items-center justify-center rounded text-ink-3 opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
-      >
-        <GripIcon size={14} strokeWidth={3} />
-      </button>
+      <div className="mr-1 flex items-center justify-center w-4">
+          {hasChildren && (
+            <button 
+                onClick={(e) => { e.stopPropagation(); onToggle(); }}
+                className="text-[--text-color-light] hover:text-[--text-color]"
+            >
+                {isExpanded ? '▼' : '▶'}
+            </button>
+          )}
+      </div>
+      <span className="flex-grow truncate select-none font-medium">
+        {children}
+      </span>
+      <div className="opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing p-1 text-[--text-color-light] hover:text-[--text-color]" {...attributes} {...listeners}>
+        <DragHandleIcon />
+      </div>
     </div>
   );
-}
+};
 
-/** Every part of the signature as a list, for selecting things that are hard to click on the canvas. */
 export function LayerPanel({ rows, selectedItemId, setSelectedItemId, updateItem, setRows }: LayerPanelProps) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const toggleExpand = (id: string) => {
+    setExpandedItems(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleNameClick = (id: string, currentName: string) => {
+      setSelectedItemId(id);
+  };
+  
+  const handleDoubleClick = (id: string, currentName: string) => {
+      setEditingId(id);
+      setEditName(currentName);
+  }
+
+  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      setEditName(e.target.value);
+  }
+
+  const handleNameBlur = () => {
+      if (editingId) {
+          updateItem(editingId, { displayName: editName });
+          setEditingId(null);
+      }
+  }
+  
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter') {
+          handleNameBlur();
+      }
+  }
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const activeContainerId = findContainerId(rows, active.id as string);
-    const overContainerId = findContainerId(rows, over.id as string);
-    if (!activeContainerId || !overContainerId) return;
+    if (!over) return;
 
-    if (activeContainerId === overContainerId) {
-      const reorder = (items: any[]): any[] => {
-        const a = items.findIndex(i => i.id === active.id);
-        const b = items.findIndex(i => i.id === over.id);
-        if (a !== -1 && b !== -1) return arrayMove(items, a, b);
-        return items.map(item => {
-          if (item.type === 'row' || item.type === 'container') return { ...item, cells: reorder(item.cells) };
-          if (item.type === 'cell') return { ...item, items: reorder(item.items) };
-          return item;
-        });
-      };
-      setRows(reorder(rows));
-      return;
-    }
-    const [withoutItem, moved] = removeItem(rows, active.id as string);
-    // Columns can only be reordered within their own row.
-    if (moved && moved.type !== 'cell') {
-      const next = insertItem(withoutItem, moved, over.id as string);
-      if (findItem(next, active.id as string)) setRows(next);
+    if (active.id !== over.id) {
+        // Find containers
+        const activeContainerId = findContainerId(rows, active.id as string);
+        const overContainerId = findContainerId(rows, over.id as string);
+
+        if (!activeContainerId || !overContainerId) return;
+
+        // If moving within the same container (reordering siblings)
+        if (activeContainerId === overContainerId) {
+             const updateRecursively = (items: any[]): any[] => {
+                 // Check if this level contains the items
+                 const activeIndex = items.findIndex(i => i.id === active.id);
+                 const overIndex = items.findIndex(i => i.id === over.id);
+
+                 if (activeIndex !== -1 && overIndex !== -1) {
+                     return arrayMove(items, activeIndex, overIndex);
+                 }
+
+                 // Recurse
+                 return items.map(item => {
+                     if (item.type === 'row' || item.type === 'container') {
+                         return { ...item, cells: updateRecursively(item.cells) };
+                     }
+                     if (item.type === 'cell') {
+                         return { ...item, items: updateRecursively(item.items) };
+                     }
+                     return item;
+                 });
+             }
+             
+             // Root level rows check
+             const rootActiveIndex = rows.findIndex(r => r.id === active.id);
+             const rootOverIndex = rows.findIndex(r => r.id === over.id);
+             
+             if (rootActiveIndex !== -1 && rootOverIndex !== -1) {
+                 setRows(arrayMove(rows, rootActiveIndex, rootOverIndex));
+             } else {
+                 setRows(updateRecursively(rows));
+             }
+        } 
+        // Moving between containers (e.g. Item from Cell A to Cell B)
+        // For simplicity in this Layer Panel version, we'll implement simple reordering 
+        // and only allow moving if it's strictly supported by generic dnd logic
+        // But the robust logic is in SignatureBuilder. 
+        // Let's reuse logic: remove then insert.
+        else {
+             const [treeWithoutItem, movedItem] = removeItem(rows, active.id as string);
+             // Cells can only be reordered within their own row; insertItem would drop them in as items.
+             if (movedItem && movedItem.type !== 'cell') {
+                 // Insert into new location
+                 // If overId is a container/cell, we append?
+                 // Usually dnd-kit gives over.id as the item we hovered over.
+                 // So we insert relative to that item.
+                 const newTree = insertItem(treeWithoutItem, movedItem, over.id as string);
+                 // If insertItem couldn't place it, keep the tree as it was rather than losing the item.
+                 if (!findItem(newTree, active.id as string)) return;
+                 setRows(newTree);
+             }
+        }
     }
   };
 
-  const renderItem = (item: any, depth: number): React.ReactNode => {
-    const children: any[] = item.cells || item.items || [];
-    // A group's single column adds nothing to the list, so its items are shown directly under the group.
-    const skipCell = item.type === 'container' && children.length === 1;
-    const visibleChildren = skipCell ? children[0].items : children;
-    const hasChildren = visibleChildren.length > 0;
-    const isExpanded = !collapsed[item.id];
+  const renderItem = (item: any, depth = 0) => {
+    const hasChildren = (item.type === 'row' || item.type === 'container' || item.type === 'cell') && (item.cells?.length > 0 || item.items?.length > 0);
+    const isExpanded = expandedItems[item.id] || false; // Default collapsed
+    
+    // Default expanded state for rows? Maybe
+    if (expandedItems[item.id] === undefined && (item.type === 'row' || item.type === 'container')) {
+        // expandedItems[item.id] = true; // Side effect in render is bad, use useEffect or default state init
+    }
+
     return (
-      <React.Fragment key={item.id}>
-        <LayerRow
-          item={item}
-          depth={depth}
-          isSelected={selectedItemId === item.id}
-          isExpanded={isExpanded}
-          hasChildren={hasChildren}
-          onSelect={() => setSelectedItemId(item.id)}
-          onToggle={() => setCollapsed(c => ({ ...c, [item.id]: isExpanded }))}
-          onRename={name => updateItem(item.id, { displayName: name || undefined })}
-        />
-        {hasChildren && isExpanded && (
-          <SortableContext items={visibleChildren.map((c: any) => c.id)} strategy={verticalListSortingStrategy}>
-            {visibleChildren.map((child: any) => renderItem(child, depth + 1))}
-          </SortableContext>
-        )}
-      </React.Fragment>
+        <React.Fragment key={item.id}>
+            <SortableLayerItem
+                id={item.id}
+                depth={depth}
+                isSelected={selectedItemId === item.id}
+                onClick={() => handleNameClick(item.id, item.displayName)}
+                onToggle={() => toggleExpand(item.id)}
+                isExpanded={isExpanded}
+                hasChildren={hasChildren}
+            >
+                {editingId === item.id ? (
+                    <input 
+                        value={editName} 
+                        onChange={handleNameChange} 
+                        onBlur={handleNameBlur}
+                        onKeyDown={handleKeyDown}
+                        autoFocus
+                        className="bg-transparent border-b border-[--primary] outline-none w-full"
+                        onClick={(e) => e.stopPropagation()}
+                    />
+                ) : (
+                    <span onDoubleClick={() => handleDoubleClick(item.id, item.displayName || item.type)}>
+                        {item.displayName || item.type}
+                    </span>
+                )}
+            </SortableLayerItem>
+            {hasChildren && isExpanded && (
+                <SortableContext items={(item.cells || item.items || []).map((c: any) => c.id)} strategy={verticalListSortingStrategy}>
+                    {(item.cells || item.items || []).map((child: any) => renderItem(child, depth + 1))}
+                </SortableContext>
+            )}
+        </React.Fragment>
     );
   };
 
-  if (rows.length === 0) {
-    return <p className="field-help px-1">Nothing here yet. Add something and it will be listed here.</p>;
-  }
-
   return (
-    <div>
-      <p className="field-help !mt-0 mb-3 px-1">Click to select. Drag the handle to reorder, or double-click to rename.</p>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+    <div className="bg-[--surface] rounded-lg shadow-[--shadow-2] p-2 border border-[--border-color] h-full overflow-y-auto" data-glass>
+      <h3 className="text-sm font-semibold text-[--text-color] mb-2 px-2">Layers</h3>
+      <DndContext 
+        sensors={sensors} 
+        collisionDetection={closestCenter} 
+        onDragEnd={handleDragEnd}
+      >
         <SortableContext items={rows.map(r => r.id)} strategy={verticalListSortingStrategy}>
-          <div className="flex flex-col gap-0.5">{rows.map(row => renderItem(row, 0))}</div>
+            <div className="space-y-0">
+                {rows.map(row => renderItem(row, 0))}
+            </div>
         </SortableContext>
       </DndContext>
+      {rows.length === 0 && <p className="text-xs text-[--text-color-light] p-2 text-center">No components yet.</p>}
     </div>
   );
 }

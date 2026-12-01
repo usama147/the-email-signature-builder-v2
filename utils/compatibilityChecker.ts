@@ -26,12 +26,7 @@ export function checkCompatibility(html: string): CompatibilityResult[] {
     }
 
     // 2. Check for CSS Margins
-    // margin: 0 is harmless, and the gaps between the app's own icons (inside [data-layout]) just close up in Outlook.
-    const hasMargin = Array.from(doc.querySelectorAll<HTMLElement>('[style*="margin"]')).some(el => {
-        if (el.closest('[data-layout]')) return false;
-        const style = el.getAttribute('style') || '';
-        return /margin(-top|-right|-bottom|-left)?\s*:\s*(?!0(px)?\s*(;|$))/i.test(style);
-    });
+    const hasMargin = !!doc.querySelector('[style*="margin"]');
     if (hasMargin) {
          results.push({
             id: 'css-margins',

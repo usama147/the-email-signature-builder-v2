@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import {
   SignatureItem,
   ComponentType,
@@ -28,9 +28,7 @@ import { BorderEditor } from './BorderEditor';
 import { PaddingEditor } from './PaddingEditor';
 import { ColorPicker } from './ColorPicker';
 import { FontPicker } from './FontPicker';
-import { CreationMode } from '../types';
-import { useFieldContext, FieldOptions } from '../state/FieldContext';
-import { fieldDef } from '../utils/fields';
+import { CreationMode } from '../BulkCreatorPage';
 
 interface PropertiesPanelProps {
   item: SelectableItem | null;
@@ -46,39 +44,17 @@ interface PropertiesPanelProps {
   tableProperties: TableProperties;
 }
 
-// Labels here sit next to their field rather than wrapping it; useAutoLabels links each pair for screen readers.
 const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <label className="field-label">{children}</label>
+  <label className="block text-sm font-medium text-[--text-color-secondary] mb-1">{children}</label>
 );
 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = (props) => (
-  <input {...props} className={`input-field ${props.className || ''}`} />
+  <input {...props} className={`input-field block w-full px-3 py-2 sm:text-sm ${props.className || ''}`} />
 );
 
 const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = (props) => (
-  <select {...props} className={`select-field ${props.className || ''}`} />
+  <select {...props} className={`select-field block w-full px-3 py-2 sm:text-sm ${props.className || ''}`} />
 );
-
-let autoLabelCount = 0;
-/** Gives every label without a `for` the id of the next field after it, so clicking the label focuses the field. */
-function useAutoLabels(ref: React.RefObject<HTMLElement>) {
-  useEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    root.querySelectorAll<HTMLLabelElement>('label:not([for])').forEach(label => {
-      if (label.querySelector('input, select, textarea')) return;
-      let el: Element | null = label.nextElementSibling;
-      let control: HTMLElement | null = null;
-      while (el && !control) {
-        control = el.matches('input, select, textarea') ? (el as HTMLElement) : el.querySelector<HTMLElement>('input, select, textarea');
-        el = el.nextElementSibling;
-      }
-      if (!control) return;
-      if (!control.id) control.id = `prop-field-${++autoLabelCount}`;
-      label.htmlFor = control.id;
-    });
-  });
-}
 
 const socialNetworks: SocialNetwork[] = ['linkedin', 'twitter', 'github', 'facebook', 'instagram', 'website'];
 const contactIcons: ContactIconType[] = ['phone', 'mobile', 'email', 'website', 'location', 'calendar', 'user'];
@@ -107,7 +83,7 @@ const fontWeightOptions = [
 const CommonPaddingSection: React.FC<{ item: SignatureItem, updateItem: (updates: Partial<SignatureItem>) => void }> = ({ item, updateItem }) => {
     return (
         <div>
-            <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Space around it</h3>
+            <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Padding / Spacing</h3>
             <PaddingEditor
                 value={{
                     paddingTop: item.paddingTop,
@@ -185,12 +161,12 @@ const RowProperties: React.FC<{ item: RowItem | ContainerItem; updateItem: (id: 
         <div className="space-y-4">
             {showCellsControl && (
                 <div>
-                    <Label>Number of columns</Label>
+                    <Label>Number of Cells (Columns)</Label>
                     <Input type="number" value={item.cells.length} onChange={handleCellCountChange} min="1" max="10" />
                 </div>
             )}
             <div>
-                <Label>Background color</Label>
+                <Label>Background Color</Label>
                 <ColorPicker
                     value={item.backgroundColor || ''}
                     onChange={backgroundColor => updateItem(item.id, { backgroundColor })}
@@ -201,7 +177,7 @@ const RowProperties: React.FC<{ item: RowItem | ContainerItem; updateItem: (id: 
             </div>
              <div className="grid grid-cols-2 gap-4">
                 <div>
-                    <Label>Space above (px)</Label>
+                    <Label>{label} Padding Top (px)</Label>
                     <Input 
                         type="number" 
                         value={item.paddingTop} 
@@ -209,7 +185,7 @@ const RowProperties: React.FC<{ item: RowItem | ContainerItem; updateItem: (id: 
                     />
                 </div>
                 <div>
-                    <Label>Space below (px)</Label>
+                    <Label>{label} Padding Bottom (px)</Label>
                     <Input 
                         type="number" 
                         value={item.paddingBottom} 
@@ -218,7 +194,7 @@ const RowProperties: React.FC<{ item: RowItem | ContainerItem; updateItem: (id: 
                 </div>
             </div>
             <div>
-                <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Border</h3>
+                <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">{label} Borders</h3>
                 <p className="text-xs text-[--text-color-light] mb-2">Applies a border around the entire {label.toLowerCase()}. Cell borders can be styled individually.</p>
                 <BorderEditor value={item.borders} onChange={handleBorderChange} savedColors={savedColors} setSavedColors={setSavedColors} />
             </div>
@@ -242,7 +218,7 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
                 </div>
             </div>
              <div>
-                <Label>Background color</Label>
+                <Label>Background Color</Label>
                 <ColorPicker
                     value={item.backgroundColor || ''}
                     onChange={backgroundColor => updateItem(item.id, { backgroundColor })}
@@ -254,14 +230,14 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
             
              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                  <div>
-                    <Label>Arrange items</Label>
+                    <Label>Layout Direction</Label>
                     <Select value={item.direction || 'column'} onChange={(e) => updateItem(item.id, { direction: e.target.value as 'row' | 'column' })}>
-                        <option value="column">Stacked, top to bottom</option>
-                        <option value="row">Side by side</option>
+                        <option value="column">Vertical (Stack)</option>
+                        <option value="row">Horizontal (Row)</option>
                     </Select>
                 </div>
                  <div>
-                    <Label>Line items up</Label>
+                    <Label>Align Items (Cross Axis)</Label>
                     <Select value={item.alignItems || 'flex-start'} onChange={(e) => updateItem(item.id, { alignItems: e.target.value as any })}>
                         <option value="flex-start">Start</option>
                         <option value="center">Center</option>
@@ -271,20 +247,20 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
             </div>
 
             <div>
-                <Label>Spread items</Label>
+                <Label>Justify Content (Main Axis)</Label>
                 <Select value={item.justifyContent || 'flex-start'} onChange={(e) => updateItem(item.id, { justifyContent: e.target.value as any })}>
                     <option value="flex-start">Start</option>
                     <option value="center">Center</option>
                     <option value="flex-end">End</option>
-                    <option value="space-between">Spread to the edges</option>
-                    <option value="space-around">Even space around</option>
-                    <option value="space-evenly">Even gaps</option>
+                    <option value="space-between">Space Between</option>
+                    <option value="space-around">Space Around</option>
+                    <option value="space-evenly">Space Evenly</option>
                 </Select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                    <Label>Vertical position</Label>
+                    <Label>Vertical Align (Self)</Label>
                     <Select value={item.vAlign} onChange={(e) => updateItem(item.id, { vAlign: e.target.value as Cell['vAlign'] })}>
                         <option value="top">Top</option>
                         <option value="middle">Middle</option>
@@ -292,7 +268,7 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
                     </Select>
                 </div>
                  <div>
-                    <Label>Text alignment</Label>
+                    <Label>Horizontal Align (Text)</Label>
                     <Select value={item.hAlign} onChange={(e) => updateItem(item.id, { hAlign: e.target.value as Cell['hAlign'] })}>
                         <option value="left">Left</option>
                         <option value="center">Center</option>
@@ -301,7 +277,7 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
                 </div>
             </div>
              <div>
-                <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Space inside</h3>
+                <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Padding</h3>
                 <PaddingEditor
                     value={{
                         paddingTop: item.paddingTop,
@@ -313,7 +289,7 @@ const CellPropertiesEditor: React.FC<{ item: Cell; updateItem: (id: string, upda
                 />
             </div>
              <div>
-                <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Border</h3>
+                <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Borders</h3>
                 <BorderEditor value={item.borders} onChange={(borders) => updateItem(item.id, { borders })} savedColors={savedColors} setSavedColors={setSavedColors} />
             </div>
         </div>
@@ -358,8 +334,8 @@ const ConditionalFormattingEditor: React.FC<{
 
   return (
     <div>
-      <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Bold or raised words</h3>
-      <p className="text-xs text-[--text-color-light] mb-2">Make particular words bold or superscript, like ® or the letters after your name.</p>
+      <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Conditional Formatting</h3>
+      <p className="text-xs text-[--text-color-light] mb-2">Apply styling to specific text. This is applied after data mapping.</p>
       <div className="space-y-2">
         {formats.map(format => (
           <div key={format.id} className="p-2 border border-[--border-color] rounded-md bg-[--surface-secondary] space-y-2">
@@ -403,78 +379,12 @@ const ConditionalFormattingEditor: React.FC<{
         ))}
       </div>
       <button onClick={handleAddFormat} className="w-full mt-2 text-sm text-[--primary] hover:underline">
-        + Add a rule
+        + Add Formatting Rule
       </button>
     </div>
   );
 };
 
-
-/** What a text part says: typed in, or filled from your details or a spreadsheet column. */
-const TextContentField: React.FC<{
-    item: TextItem;
-    handleUpdate: (updates: Partial<TextItem>) => void;
-    onOpenWysiwyg: (initial: string, onSave: (s: string) => void) => void;
-}> = ({ item, handleUpdate, onOpenWysiwyg }) => {
-    const { mode, options, data, setFieldValue, labelFor } = useFieldContext();
-    const id = React.useId();
-    const fillId = React.useId();
-    const isHtml = /<[a-z][\s\S]*>/i.test(item.content || '');
-
-    if (item.contentMapping) {
-        const mapping = item.contentMapping;
-        if (mode === 'single' && setFieldValue) {
-            return (
-                <div>
-                    <label htmlFor={id} className="field-label">What it says</label>
-                    <input id={id} className="input-field" value={data?.[mapping] ?? ''} placeholder={fieldDef(mapping)?.placeholder} onChange={e => setFieldValue(mapping, e.target.value)} />
-                    <p className="field-help">
-                        From your details ({labelFor(mapping)}), so it changes there too.{' '}
-                        <button type="button" className="underline underline-offset-2 text-ink-2 hover:text-ink" onClick={() => handleUpdate({ content: data?.[mapping] ?? '', contentMapping: undefined })}>
-                            Type something else instead
-                        </button>
-                    </p>
-                </div>
-            );
-        }
-        const current = data?.[mapping];
-        return (
-            <div>
-                <label htmlFor={id} className="field-label">Filled in from</label>
-                <select id={id} className="select-field" value={mapping} onChange={e => handleUpdate({ contentMapping: e.target.value || undefined })}>
-                    <option value="">Type it in instead</option>
-                    <FieldOptions options={options.some(o => o.value === mapping) ? options : [...options, { value: mapping, label: mapping, group: 'columns' }]} mode={mode} />
-                </select>
-                <p className="field-help">
-                    {data ? (current && current.trim() ? <>For this person: <span className="text-ink-2">{current}</span></> : 'Empty for this person, so it’s left out of their signature.') : 'Each person’s own value goes here.'}
-                </p>
-            </div>
-        );
-    }
-
-    return (
-        <div>
-            <label htmlFor={id} className="field-label">What it says</label>
-            {isHtml ? (
-                <div id={id} className="input-field prose min-h-[40px] text-[13px]" dangerouslySetInnerHTML={{ __html: item.content }} />
-            ) : (
-                <textarea id={id} rows={2} className="input-field resize-y" value={item.content} onChange={e => handleUpdate({ content: e.target.value })} />
-            )}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <button type="button" className="text-[13px] font-medium text-accent hover:underline" onClick={() => onOpenWysiwyg(isHtml ? item.content : item.content.replace(/\n/g, '<br>'), c => handleUpdate({ content: c }))}>
-                    {isHtml ? 'Edit text and formatting' : 'Add formatting or links'}
-                </button>
-                <div className="flex items-center gap-2">
-                    <label htmlFor={fillId} className="text-[12px] text-ink-3 whitespace-nowrap">{mode === 'single' ? 'Or use your' : 'Or fill from'}</label>
-                    <select id={fillId} className="select-field !min-h-[32px] !py-1 text-[13px]" value="" onChange={e => e.target.value && handleUpdate({ contentMapping: e.target.value })}>
-                        <option value="">{mode === 'single' ? 'Choose a detail…' : 'Choose a field…'}</option>
-                        <FieldOptions options={options} mode={mode} />
-                    </select>
-                </div>
-            </div>
-        </div>
-    );
-};
 
 const TextProperties: React.FC<{
     item: TextItem;
@@ -489,10 +399,34 @@ const TextProperties: React.FC<{
 }> = ({ item, handleUpdate, csvHeaders, savedColors, setSavedColors, customFonts, setCustomFonts, onOpenWysiwyg, mode }) => {
     return (
         <>
-            <TextContentField item={item} handleUpdate={handleUpdate} onOpenWysiwyg={onOpenWysiwyg} />
-
+            <div>
+                <Label>Content</Label>
+                <div className={`grid grid-cols-1 ${mode === 'bulk' ? 'sm:grid-cols-2' : ''} gap-2 items-center`}>
+                    <div className="block w-full px-3 py-2 bg-[--surface] border border-[--border-color] rounded-md shadow-[--shadow-inset] min-h-[40px] text-sm overflow-hidden text-ellipsis">
+                        {item.contentMapping && mode === 'bulk'
+                            ? <span className="text-[--text-color-light]">{`{{${item.contentMapping}}}`}</span>
+                            : <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: item.content }} />
+                        }
+                    </div>
+                    {mode === 'bulk' && (
+                        <Select value={item.contentMapping || ''} onChange={e => handleUpdate({ contentMapping: e.target.value || undefined })}>
+                            <option value="">-- No Mapping --</option>
+                            {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
+                        </Select>
+                    )}
+                </div>
+                {(!item.contentMapping || mode === 'single') && (
+                    <button 
+                        onClick={() => onOpenWysiwyg(item.content, (c) => handleUpdate({ content: c }))}
+                        className="text-sm text-[--primary] hover:underline mt-2"
+                    >
+                        Edit with Rich Text Editor
+                    </button>
+                )}
+            </div>
+            
             <DataMapper
-              label="Link (optional)"
+              label="Link URL (optional)"
               value={item.link}
               mapping={item.linkMapping}
               headers={csvHeaders}
@@ -505,7 +439,7 @@ const TextProperties: React.FC<{
               mode={mode}
             />
             <FontPicker
-                label="Font"
+                label="Font Family"
                 value={item.fontFamily}
                 onChange={fontFamily => handleUpdate({ fontFamily })}
                 customFonts={customFonts}
@@ -513,11 +447,11 @@ const TextProperties: React.FC<{
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <Label>Size (px)</Label>
+                <Label>Font Size (px)</Label>
                 <Input type="number" value={item.fontSize} onChange={(e) => handleUpdate({ fontSize: parseInt(e.target.value, 10) })} />
               </div>
               <div>
-                <Label>Line spacing</Label>
+                <Label>Line Height</Label>
                 <Input 
                     type="number" 
                     value={item.lineHeight} 
@@ -527,7 +461,7 @@ const TextProperties: React.FC<{
               </div>
             </div>
             <div>
-                <Label>Weight</Label>
+                <Label>Font Weight</Label>
                 <Select value={item.fontWeight} onChange={(e) => handleUpdate({ fontWeight: e.target.value })}>
                   {fontWeightOptions.map(opt => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -554,10 +488,17 @@ const TextProperties: React.FC<{
 
 
 export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedColors, setSavedColors, customFonts, setCustomFonts, onOpenWysiwyg, mode, tableProperties }: PropertiesPanelProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  useAutoLabels(rootRef);
-  if (!item) return null;
-
+  if (!item) {
+    return (
+      <div className="bg-[--surface] rounded-lg shadow-[--shadow-2] p-4 h-full max-h-[calc(100vh-4rem)] overflow-y-auto border border-[--border-color] transition-all duration-300" data-glass>
+        <h2 className="text-lg font-semibold mb-4 border-b border-[--border-color] pb-2">Properties</h2>
+        <div className="flex items-center justify-center h-48 text-[--text-color-light] text-center">
+          <p>Select a component on the canvas to edit its properties.</p>
+        </div>
+      </div>
+    );
+  }
+  
   const handleUpdate = (updates: Partial<SignatureItem>) => {
     updateItem(item.id, updates);
   };
@@ -590,7 +531,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
         return (
           <>
             <DataMapper
-              label="Image link"
+              label="Image URL"
               value={imageItem.src}
               mapping={imageItem.srcMapping}
               headers={csvHeaders}
@@ -600,11 +541,11 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
               mode={mode}
             />
              <div>
-              <Label>Description, for when images are hidden</Label>
+              <Label>Alt Text</Label>
               <Input type="text" value={imageItem.alt} onChange={(e) => handleUpdate({ alt: e.target.value })} />
             </div>
             <DataMapper
-              label="Link (optional)"
+              label="Link URL (optional)"
               value={imageItem.link}
               mapping={imageItem.linkMapping}
               headers={csvHeaders}
@@ -643,13 +584,13 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             <div>
                 <Label>Layout</Label>
                 <Select value={socialsItem.layout || 'horizontal'} onChange={(e) => handleUpdate({ layout: e.target.value as 'horizontal' | 'vertical' })}>
-                    <option value="horizontal">In a row</option>
-                    <option value="vertical">Stacked</option>
+                    <option value="horizontal">Horizontal (Inline)</option>
+                    <option value="vertical">Vertical (Stacked)</option>
                 </Select>
             </div>
             
             <div className="mt-2">
-                 <Label>Gap between icons (px)</Label>
+                 <Label>Icon Gap (px)</Label>
                  <Input 
                     type="number" 
                     value={socialsItem.gap ?? 10}
@@ -659,7 +600,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
             
             <div className="mt-2">
-                <Label>Icon color</Label>
+                <Label>Icon Color</Label>
                  <ColorPicker
                     value={socialsItem.iconColor}
                     onChange={iconColor => handleUpdate({ iconColor })}
@@ -669,9 +610,9 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
 
             <div>
-                 <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Labels</h3>
+                 <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Label Styles</h3>
                  <FontPicker
-                    label="Font"
+                    label="Font Family"
                     value={socialsItem.labelFontFamily || 'Arial'}
                     onChange={labelFontFamily => handleUpdate({ labelFontFamily })}
                     customFonts={customFonts}
@@ -679,11 +620,11 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
                     <div>
-                        <Label>Size (px)</Label>
+                        <Label>Font Size (px)</Label>
                         <Input type="number" value={socialsItem.labelFontSize || 12} onChange={(e) => handleUpdate({ labelFontSize: parseInt(e.target.value, 10) })} />
                     </div>
                     <div>
-                         <Label>Weight</Label>
+                         <Label>Font Weight</Label>
                         <Select value={socialsItem.labelFontWeight || 'normal'} onChange={(e) => handleUpdate({ labelFontWeight: e.target.value })}>
                           {fontWeightOptions.map(opt => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -692,7 +633,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                     </div>
                 </div>
                  <div className="mt-2">
-                    <Label>Label color</Label>
+                    <Label>Label Color</Label>
                     <ColorPicker
                         value={socialsItem.labelColor || '#333333'}
                         onChange={labelColor => handleUpdate({ labelColor })}
@@ -701,7 +642,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                     />
                 </div>
                  <div className="mt-2">
-                     <Label>Gap between icon and label (px)</Label>
+                     <Label>Icon-Label Gap (px)</Label>
                      <Input
                         type="number"
                         value={socialsItem.labelGap || 8}
@@ -711,16 +652,16 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
 
             <div className="space-y-3">
-                <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Icons</h3>
+                <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Social Links</h3>
                 {socialsItem.links.map(link => (
                     <div key={link.id} className="p-3 border border-[--border-color] rounded-md bg-[--surface-secondary] space-y-3">
                         <div className="flex items-start gap-2">
                             <div className="flex-grow">
-                                <Label>Icon</Label>
+                                <Label>Icon Type</Label>
                                 <div className="flex gap-4">
                                     <label className="flex items-center text-sm">
                                         <input type="radio" name={`icon-type-${link.id}`} value="prebuilt" checked={link.iconType === 'prebuilt'} onChange={() => updateLink(link.id, { iconType: 'prebuilt' })} className="mr-1"/>
-                                        Built-in
+                                        Pre-built
                                     </label>
                                     <label className="flex items-center text-sm">
                                         <input type="radio" name={`icon-type-${link.id}`} value="custom" checked={link.iconType === 'custom'} onChange={() => updateLink(link.id, { iconType: 'custom' })} className="mr-1"/>
@@ -728,18 +669,18 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                                     </label>
                                 </div>
                             </div>
-                            <button type="button" onClick={() => removeLink(link.id)} aria-label="Remove this icon" title="Remove this icon" className="btn btn-quiet btn-icon btn-sm btn-danger shrink-0 -mt-1 -mr-1">
+                            <button onClick={() => removeLink(link.id)} className="text-[--danger] hover:text-[--danger-hover] p-2 shrink-0 -mt-1 -mr-1">
                               {'\u00D7'}
                             </button>
                         </div>
 
                         {link.iconType === 'prebuilt' ? (
-                            <Select aria-label="Which icon" value={link.network} onChange={(e) => updateLink(link.id, { network: e.target.value as SocialNetwork })} className="capitalize">
+                            <Select value={link.network} onChange={(e) => updateLink(link.id, { network: e.target.value as SocialNetwork })} className="capitalize">
                                 {socialNetworks.map(n => <option key={n} value={n}>{n}</option>)}
                             </Select>
                         ) : (
                             <DataMapper
-                                label="Icon image link"
+                                label="Custom Icon URL"
                                 value={link.customIconUrl || ''}
                                 mapping={link.customIconUrlMapping}
                                 headers={csvHeaders}
@@ -749,17 +690,27 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                             />
                         )}
                         
-                        <DataMapper
-                            label="Label (optional)"
-                            value={link.text ? link.text.replace(/<[^>]*>/g, '') : ''}
-                            mapping={link.textMapping}
-                            onValueChange={text => updateLink(link.id, { text })}
-                            onMappingChange={textMapping => updateLink(link.id, { textMapping })}
-                            placeholder="Shown next to the icon"
-                        />
+                        <div>
+                            <Label>Label Text</Label>
+                            <div className="flex gap-2">
+                                <div className="flex-1 bg-[--surface] border border-[--border-color] rounded-md px-3 py-2 text-sm text-[--text-color-secondary] truncate min-h-[38px]">
+                                    {link.text ? (
+                                        <span dangerouslySetInnerHTML={{ __html: link.text }}></span>
+                                    ) : (
+                                        <span className="opacity-50">No label</span>
+                                    )}
+                                </div>
+                                <button 
+                                    onClick={() => onOpenWysiwyg(link.text || '', (c) => updateLink(link.id, { text: c }))}
+                                    className="btn btn-sm btn-secondary"
+                                >
+                                    Edit
+                                </button>
+                            </div>
+                        </div>
 
                         <DataMapper
-                            label="Link"
+                            label="Link URL"
                             value={link.url}
                             mapping={link.urlMapping}
                             headers={csvHeaders}
@@ -774,7 +725,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                         
                         {link.iconType === 'prebuilt' ? (
                             <div>
-                                <Label>Icon size (px)</Label>
+                                <Label>Icon Size (px)</Label>
                                 <Input 
                                     type="number" 
                                     value={link.width} // width and height are the same
@@ -799,7 +750,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                         
                         <div className="grid grid-cols-2 gap-2">
                              <div>
-                                <Label>Nudge up or down (px)</Label>
+                                <Label>Vertical Offset (px)</Label>
                                 <Input type="number" value={link.verticalOffset ?? 0} onChange={e => updateLink(link.id, { verticalOffset: parseInt(e.target.value, 10) })} />
                             </div>
                         </div>
@@ -832,13 +783,13 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             <div>
                 <Label>Layout</Label>
                 <Select value={iconsItem.layout || 'horizontal'} onChange={(e) => handleUpdate({ layout: e.target.value as 'horizontal' | 'vertical' })}>
-                    <option value="horizontal">In a row</option>
-                    <option value="vertical">Stacked</option>
+                    <option value="horizontal">Horizontal (Inline)</option>
+                    <option value="vertical">Vertical (Stacked)</option>
                 </Select>
             </div>
             
             <div className="mt-2">
-                 <Label>Gap between icons (px)</Label>
+                 <Label>Icon Gap (px)</Label>
                  <Input 
                     type="number" 
                     value={iconsItem.gap ?? 10}
@@ -848,7 +799,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
             
             <div className="mt-2">
-                <Label>Icon color</Label>
+                <Label>Icon Color</Label>
                  <ColorPicker
                     value={iconsItem.iconColor}
                     onChange={iconColor => handleUpdate({ iconColor })}
@@ -858,9 +809,9 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
 
             <div>
-                 <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Labels</h3>
+                 <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Label Styles</h3>
                  <FontPicker
-                    label="Font"
+                    label="Font Family"
                     value={iconsItem.labelFontFamily || 'Arial'}
                     onChange={labelFontFamily => handleUpdate({ labelFontFamily })}
                     customFonts={customFonts}
@@ -868,11 +819,11 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
                     <div>
-                        <Label>Size (px)</Label>
+                        <Label>Font Size (px)</Label>
                         <Input type="number" value={iconsItem.labelFontSize || 12} onChange={(e) => handleUpdate({ labelFontSize: parseInt(e.target.value, 10) })} />
                     </div>
                     <div>
-                         <Label>Weight</Label>
+                         <Label>Font Weight</Label>
                         <Select value={iconsItem.labelFontWeight || 'normal'} onChange={(e) => handleUpdate({ labelFontWeight: e.target.value })}>
                           {fontWeightOptions.map(opt => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -881,7 +832,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                     </div>
                 </div>
                  <div className="mt-2">
-                    <Label>Label color</Label>
+                    <Label>Label Color</Label>
                     <ColorPicker
                         value={iconsItem.labelColor || '#333333'}
                         onChange={labelColor => handleUpdate({ labelColor })}
@@ -890,7 +841,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                     />
                 </div>
                  <div className="mt-2">
-                     <Label>Gap between icon and label (px)</Label>
+                     <Label>Icon-Label Gap (px)</Label>
                      <Input
                         type="number"
                         value={iconsItem.labelGap || 8}
@@ -900,16 +851,16 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
 
             <div className="space-y-3">
-                <h3 className="section-label mt-2 mb-3 border-t border-line pt-5">Icons</h3>
+                <h3 className="text-md font-semibold text-[--text-color] mt-4 mb-2 border-t border-[--border-color] pt-4">Icons</h3>
                 {iconsItem.links.map(link => (
                     <div key={link.id} className="p-3 border border-[--border-color] rounded-md bg-[--surface-secondary] space-y-3">
                         <div className="flex items-start gap-2">
                             <div className="flex-grow">
-                                <Label>Icon</Label>
+                                <Label>Icon Type</Label>
                                 <div className="flex gap-4">
                                     <label className="flex items-center text-sm">
                                         <input type="radio" name={`icon-type-${link.id}`} value="prebuilt" checked={link.iconType === 'prebuilt'} onChange={() => updateLink(link.id, { iconType: 'prebuilt' })} className="mr-1"/>
-                                        Built-in
+                                        Pre-built
                                     </label>
                                     <label className="flex items-center text-sm">
                                         <input type="radio" name={`icon-type-${link.id}`} value="custom" checked={link.iconType === 'custom'} onChange={() => updateLink(link.id, { iconType: 'custom' })} className="mr-1"/>
@@ -917,18 +868,18 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                                     </label>
                                 </div>
                             </div>
-                            <button type="button" onClick={() => removeLink(link.id)} aria-label="Remove this icon" title="Remove this icon" className="btn btn-quiet btn-icon btn-sm btn-danger shrink-0 -mt-1 -mr-1">
+                            <button onClick={() => removeLink(link.id)} className="text-[--danger] hover:text-[--danger-hover] p-2 shrink-0 -mt-1 -mr-1">
                               {'\u00D7'}
                             </button>
                         </div>
 
                         {link.iconType === 'prebuilt' ? (
-                            <Select aria-label="Which icon" value={link.icon} onChange={(e) => updateLink(link.id, { icon: e.target.value as ContactIconType })} className="capitalize">
+                            <Select value={link.icon} onChange={(e) => updateLink(link.id, { icon: e.target.value as ContactIconType })} className="capitalize">
                                 {contactIcons.map(n => <option key={n} value={n}>{n}</option>)}
                             </Select>
                         ) : (
                             <DataMapper
-                                label="Icon image link"
+                                label="Custom Icon URL"
                                 value={link.customIconUrl || ''}
                                 mapping={link.customIconUrlMapping}
                                 headers={csvHeaders}
@@ -938,17 +889,27 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                             />
                         )}
                         
-                        <DataMapper
-                            label="Label (optional)"
-                            value={link.text ? link.text.replace(/<[^>]*>/g, '') : ''}
-                            mapping={link.textMapping}
-                            onValueChange={text => updateLink(link.id, { text })}
-                            onMappingChange={textMapping => updateLink(link.id, { textMapping })}
-                            placeholder="Shown next to the icon"
-                        />
+                        <div>
+                            <Label>Label Text</Label>
+                            <div className="flex gap-2">
+                                <div className="flex-1 bg-[--surface] border border-[--border-color] rounded-md px-3 py-2 text-sm text-[--text-color-secondary] truncate min-h-[38px]">
+                                    {link.text ? (
+                                        <span dangerouslySetInnerHTML={{ __html: link.text }}></span>
+                                    ) : (
+                                        <span className="opacity-50">No label</span>
+                                    )}
+                                </div>
+                                <button 
+                                    onClick={() => onOpenWysiwyg(link.text || '', (c) => updateLink(link.id, { text: c }))}
+                                    className="btn btn-sm btn-secondary"
+                                >
+                                    Edit
+                                </button>
+                            </div>
+                        </div>
 
                         <DataMapper
-                            label="Link"
+                            label="Link URL"
                             value={link.url}
                             mapping={link.urlMapping}
                             headers={csvHeaders}
@@ -972,7 +933,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                         
                         <div className="grid grid-cols-2 gap-2">
                              <div>
-                                <Label>Nudge up or down (px)</Label>
+                                <Label>Vertical Offset (px)</Label>
                                 <Input type="number" value={link.verticalOffset ?? 0} onChange={e => updateLink(link.id, { verticalOffset: parseInt(e.target.value, 10) })} />
                             </div>
                         </div>
@@ -1053,7 +1014,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                 mode={mode}
             />
             <DataMapper
-                label="Link"
+                label="Link URL"
                 value={buttonItem.link}
                 mapping={buttonItem.linkMapping}
                 headers={csvHeaders}
@@ -1066,7 +1027,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                 mode={mode}
             />
             <FontPicker
-                label="Font"
+                label="Font Family"
                 value={buttonItem.fontFamily}
                 onChange={fontFamily => handleUpdate({ fontFamily })}
                 customFonts={customFonts}
@@ -1074,11 +1035,11 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                    <Label>Size (px)</Label>
+                    <Label>Font Size</Label>
                     <Input type="number" value={buttonItem.fontSize} onChange={(e) => handleUpdate({ fontSize: parseInt(e.target.value, 10) })} />
                 </div>
                 <div>
-                    <Label>Weight</Label>
+                    <Label>Font Weight</Label>
                     <Select value={buttonItem.fontWeight} onChange={(e) => handleUpdate({ fontWeight: e.target.value })}>
                       {fontWeightOptions.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -1088,7 +1049,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                  <div>
-                    <Label>Background color</Label>
+                    <Label>Background Color</Label>
                     <ColorPicker
                         value={buttonItem.backgroundColor}
                         onChange={backgroundColor => handleUpdate({ backgroundColor })}
@@ -1098,7 +1059,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                     />
                 </div>
                  <div>
-                    <Label>Text color</Label>
+                    <Label>Text Color</Label>
                     <ColorPicker
                         value={buttonItem.textColor}
                         onChange={textColor => handleUpdate({ textColor })}
@@ -1108,7 +1069,7 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
                 </div>
             </div>
              <div>
-                <Label>Corner rounding (px)</Label>
+                <Label>Border Radius (px)</Label>
                 <Input type="number" value={buttonItem.borderRadius} onChange={(e) => handleUpdate({ borderRadius: parseInt(e.target.value, 10) })} />
             </div>
             <CommonPaddingSection item={buttonItem} updateItem={handleUpdate} />
@@ -1121,8 +1082,11 @@ export function PropertiesPanel({ item, updateItem, csvHeaders, maxWidth, savedC
   };
 
   return (
-    <div ref={rootRef} className="flex flex-col gap-4">
-      {renderProperties()}
+    <div className="bg-[--surface] rounded-lg shadow-[--shadow-2] p-4 max-h-[calc(100vh-4rem)] overflow-y-auto border border-[--border-color] transition-all duration-300" data-glass>
+      <h2 className="text-lg font-semibold mb-4 border-b border-[--border-color] pb-2 capitalize">{item.type} Properties</h2>
+      <div className="space-y-4">
+        {renderProperties()}
+      </div>
     </div>
   );
 }

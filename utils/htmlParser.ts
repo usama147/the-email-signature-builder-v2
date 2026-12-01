@@ -1,7 +1,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { RowItem, Cell, SignatureItem, ComponentType, TableProperties, TextItem, ImageItem, SocialsItem, IconsItem, SpacerItem, DividerItem, ButtonItem, SocialLink, IconLink, BorderProperties, SocialNetwork, ContactIconType, CustomFont } from '../types';
-import { BuilderState } from '../types';
+import { BuilderState } from '../BulkCreatorPage';
 
 export class HtmlParsingError extends Error {
     constructor(message: string) {
