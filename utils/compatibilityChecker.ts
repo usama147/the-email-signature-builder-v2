@@ -48,6 +48,16 @@ export function checkCompatibility(html: string): CompatibilityResult[] {
     }
 
 
+    // Check for inline SVG (used by the built-in social/contact icons)
+    if (doc.querySelector('svg')) {
+        results.push({
+            id: 'inline-svg',
+            title: 'SVG Icons',
+            message: 'This signature contains inline SVG, which Gmail and Outlook do not display. Use hosted PNG images instead.',
+            status: CompatibilityStatus.Poor
+        });
+    }
+
     // 4. Check for Animated GIFs
     const hasAnimatedGif = !!doc.querySelector('img[src$=".gif"]');
     if (hasAnimatedGif) {

@@ -1,6 +1,6 @@
 
 import { v4 as uuidv4 } from 'uuid';
-import { RowItem, Cell, SignatureItem, ComponentType, TableProperties, TextItem, ImageItem, SocialsItem, SpacerItem, DividerItem, ButtonItem, SocialLink, BorderProperties, SocialNetwork, CustomFont } from '../types';
+import { RowItem, Cell, SignatureItem, ComponentType, TableProperties, TextItem, ImageItem, SocialsItem, IconsItem, SpacerItem, DividerItem, ButtonItem, SocialLink, IconLink, BorderProperties, SocialNetwork, ContactIconType, CustomFont } from '../types';
 import { BuilderState } from '../BulkCreatorPage';
 
 export class HtmlParsingError extends Error {
@@ -42,19 +42,32 @@ function parseFont(styles: CSSStyleDeclaration) {
     }
 }
 
-// Extract row parsing logic to be reusable
-function parseRow(rowTable: HTMLTableElement, rowWrapperStyles: CSSStyleDeclaration): RowItem {
+const hasBorder = (b: BorderProperties) => b.borderTop > 0 || b.borderRight > 0 || b.borderBottom > 0 || b.borderLeft > 0 || b.borderRadius > 0;
+
+// Prefers the bgcolor attribute for solid colors (it keeps the original hex value) and the style for gradients.
+function parseBackground(el: HTMLElement): string {
+    const image = el.style.backgroundImage;
+    if (image && image !== 'none') return image;
+    return el.getAttribute('bgcolor') || el.style.backgroundColor || '';
+}
+
+// Extract row parsing logic to be reusable.
+// The generator puts a row's padding, borders and background on the wrapper <td> around the row table.
+function parseRow(rowTable: HTMLTableElement, rowWrapper: HTMLTableCellElement, type: ComponentType.Row | ComponentType.Container = ComponentType.Row): RowItem {
     const rowTableStyles = rowTable.style;
+    const rowWrapperStyles = rowWrapper.style;
+    const wrapperBorders = parseBorders(rowWrapperStyles);
 
     const newRow: RowItem = {
         id: uuidv4(),
-        type: ComponentType.Row,
-        displayName: 'Row',
+        type: type as ComponentType.Row,
+        displayName: type === ComponentType.Container ? 'Container' : 'Row',
         cells: [],
-        borders: parseBorders(rowTableStyles),
+        // Older exports put the borders on the row table itself.
+        borders: hasBorder(wrapperBorders) ? wrapperBorders : parseBorders(rowTableStyles),
         paddingTop: px(rowWrapperStyles.paddingTop),
         paddingBottom: px(rowWrapperStyles.paddingBottom),
-        backgroundColor: rowTableStyles.background || rowTableStyles.backgroundImage || rowTableStyles.backgroundColor || '',
+        backgroundColor: parseBackground(rowWrapper) || rowTableStyles.background || rowTableStyles.backgroundImage || rowTableStyles.backgroundColor || '',
     };
 
     const cellTds = Array.from(rowTable.querySelectorAll(':scope > tbody > tr > td'));
@@ -130,19 +143,139 @@ function parseRow(rowTable: HTMLTableElement, rowWrapperStyles: CSSStyleDeclarat
 }
 
 
+type Padding = ReturnType<typeof parsePadding>;
+
+// Generator output: <table><tr><td (background)><a>text</a></td></tr></table>
+function parseButton(element: HTMLTableCellElement, padding: Padding): ButtonItem | null {
+    const buttonTd = element.querySelector('table td') as HTMLTableCellElement | null;
+    const anchor = buttonTd?.querySelector('a');
+    if (!buttonTd || !anchor) return null;
+
+    const href = anchor.getAttribute('href') || '';
+    const isTel = href.startsWith('tel:');
+    const font = parseFont(anchor.style);
+    return {
+        id: uuidv4(),
+        type: ComponentType.Button,
+        displayName: 'Button',
+        text: (anchor.textContent || '').trim(),
+        link: isTel ? href.substring(4) : href,
+        formatLinkAsTel: isTel,
+        backgroundColor: parseBackground(buttonTd) || '#007bff',
+        textColor: anchor.style.color || '#ffffff',
+        fontFamily: font.fontFamily,
+        fontSize: font.fontSize || 14,
+        fontWeight: font.fontWeight,
+        borderRadius: px(buttonTd.style.borderRadius),
+        ...padding,
+    };
+}
+
+// Generator output: <div data-layout data-gap data-icon-color> followed by one <a data-key> (icon only)
+// or <table data-key> (icon + label) per link.
+function parseIconList(element: HTMLTableCellElement, type: ComponentType.Socials | ComponentType.Icons, padding: Padding): SocialsItem | IconsItem | null {
+    const wrapper = element.querySelector(':scope > div') as HTMLElement | null;
+    if (!wrapper) return null;
+
+    const gap = wrapper.dataset.gap !== undefined ? px(wrapper.dataset.gap) : 8;
+    const entries = Array.from(wrapper.children) as HTMLElement[];
+    let labelSettings: Partial<SocialsItem> = {};
+
+    const links = entries.map((entry, index) => {
+        const anchor = (entry.tagName === 'A' ? entry : entry.querySelector('a')) as HTMLAnchorElement | null;
+        const href = anchor?.getAttribute('href') || '';
+        const isTel = href.startsWith('tel:');
+        const icon = entry.querySelector('svg, img');
+        // Built-in icons are <img> tags too (PNGs from api/icon.ts), so rely on the marker when it's there.
+        const isCustom = entry.dataset.iconSource
+            ? entry.dataset.iconSource === 'custom'
+            : icon?.tagName.toLowerCase() === 'img';
+        const labelTd = entry.tagName === 'TABLE' ? (entry.querySelectorAll('td')[1] as HTMLTableCellElement | undefined) : undefined;
+
+        if (labelTd && labelSettings.labelFontFamily === undefined) {
+            const font = parseFont(labelTd.style);
+            labelSettings = {
+                labelFontFamily: font.fontFamily,
+                labelFontSize: font.fontSize || 12,
+                labelFontWeight: font.fontWeight,
+                labelColor: labelTd.style.color || '#333333',
+                labelGap: px(labelTd.style.paddingLeft),
+            };
+        }
+
+        // The generator adds the item gap after every link but the last, unless a custom spacing overrides it.
+        const trailingGap = index < entries.length - 1 ? gap : 0;
+        const marginRight = px(entry.style.marginRight);
+        const marginBottom = px(entry.style.marginBottom);
+        const key = entry.dataset.key || 'website';
+
+        return {
+            id: uuidv4(),
+            ...(type === ComponentType.Socials ? { network: key as SocialNetwork } : { icon: key as ContactIconType }),
+            url: isTel ? href.substring(4) : href,
+            formatLinkAsTel: isTel,
+            text: labelTd?.querySelector('a')?.innerHTML.trim() || '',
+            iconType: isCustom ? 'custom' : 'prebuilt',
+            customIconUrl: isCustom ? icon?.getAttribute('src') || '' : undefined,
+            width: px(icon?.getAttribute('width')) || 24,
+            height: px(icon?.getAttribute('height')) || 24,
+            spacingLeft: px(entry.style.marginLeft),
+            spacingRight: marginRight === trailingGap ? 0 : marginRight,
+            spacingBottom: marginBottom === trailingGap ? 0 : marginBottom,
+            verticalOffset: px(entry.style.top),
+        } as SocialLink & IconLink;
+    });
+
+    return {
+        id: uuidv4(),
+        type,
+        displayName: type === ComponentType.Socials ? 'Social Icons' : 'Contact Icons',
+        links,
+        iconColor: wrapper.dataset.iconColor || '#555555',
+        layout: wrapper.dataset.layout === 'vertical' ? 'vertical' : 'horizontal',
+        gap,
+        labelFontFamily: 'Arial',
+        labelFontSize: 12,
+        labelFontWeight: 'normal',
+        labelColor: '#333333',
+        labelGap: 8,
+        ...labelSettings,
+        ...padding,
+    } as SocialsItem | IconsItem;
+}
+
 function parseComponent(element: HTMLTableCellElement): SignatureItem | null {
     const wrapperStyles = element.style;
     const commonPadding = parsePadding(wrapperStyles);
-    
+
+    // HTML from this app's generator marks each component cell with data-type, so use it when present.
+    // The heuristics below remain for older or hand-written HTML.
+    const markedType = element.getAttribute('data-type');
+    if (markedType === ComponentType.Row || markedType === ComponentType.Container) {
+        const rowWrapper = element.querySelector(':scope > table > tbody > tr > td') as HTMLTableCellElement | null;
+        const rowTable = rowWrapper?.querySelector(':scope > table') as HTMLTableElement | null;
+        if (rowWrapper && rowTable) {
+            return { ...parseRow(rowTable, rowWrapper, markedType), paddingLeft: commonPadding.paddingLeft, paddingRight: commonPadding.paddingRight };
+        }
+    }
+    if (markedType === ComponentType.Button) {
+        const button = parseButton(element, commonPadding);
+        if (button) return button;
+    }
+    if (markedType === ComponentType.Socials || markedType === ComponentType.Icons) {
+        const iconList = parseIconList(element, markedType, commonPadding);
+        if (iconList) return iconList;
+    }
+
     // Check if this TD contains a Nested Row (Table)
     const nestedTable = element.querySelector('table');
     if (nestedTable) {
         const isDivider = nestedTable.querySelector('td[bgcolor]') && !nestedTable.textContent?.trim();
-        const isSocials = !!nestedTable.querySelector('a > img') || !!nestedTable.querySelector('svg'); 
-        
+        const isSocials = !!nestedTable.querySelector('a > img') || !!nestedTable.querySelector('svg');
+
         if (!isDivider && !isSocials) {
             try {
-                return parseRow(nestedTable, wrapperStyles);
+                return parseRow(nestedTable, element);
             } catch (e) {
                 // Fallback
             }
@@ -402,15 +535,8 @@ export function parseHtmlToState(html: string): { builderState: BuilderState, cu
         
         const rowTable = wrappingTd.querySelector(':scope > table');
         if (rowTable) {
-            const rowItem = parseRow(rowTable as HTMLTableElement, wrappingTd.style);
-            
-            // Re-attach background color logic if it was on the wrapper TD
-            if (!rowItem.backgroundColor && wrappingTd.getAttribute('bgcolor')) {
-                rowItem.backgroundColor = wrappingTd.getAttribute('bgcolor') || '';
-            }
-            if (!rowItem.backgroundColor && wrappingTd.style.backgroundColor) {
-                 rowItem.backgroundColor = wrappingTd.style.backgroundColor;
-            }
+            // parseRow reads background, borders and padding from the wrapper TD.
+            const rowItem = parseRow(rowTable as HTMLTableElement, wrappingTd);
 
             rows.push(rowItem);
         }

@@ -60,3 +60,9 @@ export async function searchGoogleFonts(query: string): Promise<string[]> {
     
     return Array.from(resultSet).slice(0, 10); // Return top 10 matches
 }
+
+// The css2 API returns HTTP 400 if any requested weight doesn't exist for the family (e.g. Pacifico, Lobster).
+// The older css API returns whichever of these weights exist, so bold still works where it's available.
+export function googleFontUrl(fontName: string): string {
+    return `https://fonts.googleapis.com/css?family=${fontName.replace(/\s/g, '+')}:100,200,300,400,500,600,700,800,900&display=swap`;
+}

@@ -107,8 +107,14 @@ export function Preview({ items, maxWidth, tableProperties, customFonts, data, o
               className="w-full h-64 p-3 font-mono text-sm bg-slate-900 text-slate-100 rounded-md border border-slate-700 focus:ring-[--primary] focus:border-[--primary]"
               value={editableHtml}
               onChange={handleHtmlChange}
+              readOnly={!onHtmlUpdate}
               spellCheck="false"
             />
+            {!onHtmlUpdate && (
+              <p className="text-xs text-[--text-color-light] mt-2">
+                This HTML is filled in with your first CSV row, so it can't be edited here. Change the design instead.
+              </p>
+            )}
           </div>
         )}
         {activeTab === 'compatibility' && (

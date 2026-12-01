@@ -1,5 +1,6 @@
 
-import { SocialNetwork, ContactIconType } from "../types";
+// Type-only import: this file is also loaded by the Vercel function in api/icon.ts, which must not pull in app code.
+import type { SocialNetwork, ContactIconType } from "../types";
 
 export function socialIconToHtml(network: SocialNetwork, width: number, height: number, color: string): string {
   const iconPaths: Record<SocialNetwork, string> = {

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { CustomFont } from '../types';
-import { searchGoogleFonts } from '../utils/googleFonts';
+import { searchGoogleFonts, googleFontUrl } from '../utils/googleFonts';
 import { SpinnerIcon } from './icons';
 
 
@@ -73,7 +73,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
         if (searchResults.length > 0) {
             // Request all weights (100-900) for previews to ensure accurate representation
             const fontImports = searchResults
-                .map(font => `https://fonts.googleapis.com/css2?family=${font.replace(/\s/g, '+')}:wght@100;200;300;400;500;600;700;800;900&display=swap`)
+                .map(font => googleFontUrl(font))
                 .map(url => `@import url('${url}');`)
                 .join('\n');
             styleTag.innerHTML = fontImports;
@@ -97,7 +97,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
         setCustomFonts(current => {
             if (current.some(f => f.name === fontName)) return current;
             // Include all weights in the URL
-            const fontUrl = `https://fonts.googleapis.com/css2?family=${fontName.replace(/\s/g, '+')}:wght@100;200;300;400;500;600;700;800;900&display=swap`;
+            const fontUrl = googleFontUrl(fontName);
             const newFont: CustomFont = { name: fontName, url: fontUrl, source: 'google' };
             return [...current, newFont];
         });
@@ -113,7 +113,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
         // If it's a popular Google Font, automatically add it to customFonts if missing
         // or update it if it's missing the weight definitions
         if (popularGoogleFonts.includes(selectedFont)) {
-             const fontUrl = `https://fonts.googleapis.com/css2?family=${selectedFont.replace(/\s/g, '+')}:wght@100;200;300;400;500;600;700;800;900&display=swap`;
+             const fontUrl = googleFontUrl(selectedFont);
              
              setCustomFonts(prev => {
                  const existingIndex = prev.findIndex(f => f.name === selectedFont);

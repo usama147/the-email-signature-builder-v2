@@ -328,6 +328,9 @@ export function SignatureBuilder({
             if (movedItem) {
                 // Insert into new location
                 const newTree = insertItem(treeWithoutItem, movedItem, overId);
+                // insertItem can't place some drops (a non-row on the canvas root, or a container onto
+                // something inside itself). Keep the tree as it was rather than losing the item.
+                if (!findItem(newTree, activeId)) return;
                 setBuilderState(prev => ({...prev, rows: newTree}));
             }
         }
@@ -452,7 +455,9 @@ export function SignatureBuilder({
                   </div>
               </div>
               <div className="mt-8">
-                  <Preview items={rows} maxWidth={maxWidth} tableProperties={tableProperties} customFonts={customFonts} data={csvHeaders.length > 0 ? csvData[0] : undefined} onHtmlUpdate={handleHtmlUpdate} />
+                  {/* With CSV data the preview HTML is filled in with the first row, so parsing it back would
+                      replace the template's mappings with that row's values. HTML editing is read-only then. */}
+                  <Preview items={rows} maxWidth={maxWidth} tableProperties={tableProperties} customFonts={customFonts} data={csvHeaders.length > 0 ? csvData[0] : undefined} onHtmlUpdate={csvHeaders.length > 0 ? undefined : handleHtmlUpdate} />
                    {htmlError && (
                     <div className="mt-4 p-4 bg-[--danger-surface] border border-[--danger] text-[--danger-text] rounded-[--radius] text-sm">
                         <strong className="block mb-1">HTML Error:</strong> {htmlError}

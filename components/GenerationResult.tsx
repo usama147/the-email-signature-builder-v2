@@ -101,11 +101,19 @@ export function GenerationResult({
           )
         : signatures;
     
+    const usedFilenames = new Set<string>();
     signaturesToZip.forEach((html, index) => {
         const dataRow = csvData[index];
         const name = dataRow?.name || dataRow?.Name || dataRow?.fullName || `signature-${index + 1}`;
-        const filename = name.toString().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') + '.html';
-        
+        // Names with no a-z/0-9 characters (e.g. other scripts) clean down to nothing.
+        const baseName = name.toString().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') || `signature-${index + 1}`;
+        // JSZip overwrites files with the same name, so number repeated names.
+        let filename = `${baseName}.html`;
+        for (let n = 2; usedFilenames.has(filename); n++) {
+            filename = `${baseName}-${n}.html`;
+        }
+        usedFilenames.add(filename);
+
         zip.file(filename, html);
     });
     

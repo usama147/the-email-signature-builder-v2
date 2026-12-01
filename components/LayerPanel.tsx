@@ -21,7 +21,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { RowItem, Cell, SignatureItem, ComponentType } from '../types';
-import { findContainerId, insertItem, removeItem, updateItem } from '../utils/itemUtils';
+import { findContainerId, findItem, insertItem, removeItem, updateItem } from '../utils/itemUtils';
 import { DragHandleIcon } from './icons';
 
 interface LayerPanelProps {
@@ -169,12 +169,15 @@ export function LayerPanel({ rows, selectedItemId, setSelectedItemId, updateItem
         // Let's reuse logic: remove then insert.
         else {
              const [treeWithoutItem, movedItem] = removeItem(rows, active.id as string);
-             if (movedItem) {
+             // Cells can only be reordered within their own row; insertItem would drop them in as items.
+             if (movedItem && movedItem.type !== 'cell') {
                  // Insert into new location
                  // If overId is a container/cell, we append?
                  // Usually dnd-kit gives over.id as the item we hovered over.
                  // So we insert relative to that item.
                  const newTree = insertItem(treeWithoutItem, movedItem, over.id as string);
+                 // If insertItem couldn't place it, keep the tree as it was rather than losing the item.
+                 if (!findItem(newTree, active.id as string)) return;
                  setRows(newTree);
              }
         }

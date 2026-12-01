@@ -1,7 +1,23 @@
 
 import { RowItem, SignatureItem, ComponentType, TextItem, ImageItem, SocialsItem, IconsItem, IconLink, SpacerItem, DividerItem, ButtonItem, SocialLink, TableProperties, Cell, CustomFont, ConditionalFormat, ContainerItem } from '../types';
-import { socialIconToHtml, contactIconToHtml } from './socialIconToHtml';
 import { getFontStack } from './fontUtils';
+
+// Returns a 3- or 6-digit hex color without '#', as api/icon.ts expects.
+const toHexColor = (color: string): string => {
+    const value = (color || '').trim();
+    const hex = value.match(/^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hex) return hex[1].slice(0, 6);
+    const rgb = value.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i);
+    if (rgb) return rgb.slice(1, 4).map(n => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('');
+    return '555555';
+};
+
+// Built-in icons are PNGs rendered by the Vercel Function in api/icon.ts, because Gmail and Outlook
+// don't display inline SVG. The URL is absolute so it works once the signature is pasted into an email client.
+const prebuiltIconUrl = (set: 'social' | 'contact', name: string, color: string, width: number, height: number): string => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/api/icon?set=${set}&name=${encodeURIComponent(name)}&color=${toHexColor(color)}&w=${Math.round(width)}&h=${Math.round(height)}`;
+};
 
 const encodeHtmlEntities = (text: string): string => {
     const entities: {[key: string]: string} = {
@@ -22,7 +38,24 @@ const formatTelLink = (phoneNumber: string): string => {
     return `tel:${cleanedNumber}`;
 }
 
-const escapeRegExp = (string: string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Escapes a value for use as HTML text or inside a double-quoted attribute.
+export const escapeHtml = (text: string): string =>
+    String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+// Escapes plain text but keeps entities that are already there (e.g. a CSV value escaped by resolveMappings).
+const escapeText = (text: string): string =>
+    text.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const looksLikeHtml = (text: string): boolean => /<[a-z][\s\S]*>/i.test(text);
+
+// Content written in the WYSIWYG editor is HTML and is kept as-is; anything else is treated as plain text.
+const toSafeHtml = (text: string): string =>
+    looksLikeHtml(text) ? text : encodeHtmlEntities(escapeText(text)).replace(/\n/g, '<br />');
 
 function applyConditionalFormats(htmlContent: string, formats: ConditionalFormat[]): string {
     if (!formats || formats.length === 0) {
@@ -39,26 +72,20 @@ function applyConditionalFormats(htmlContent: string, formats: ConditionalFormat
         const walk = (node: Node) => {
             if (node.nodeType === 3) {
                 const textNode = node as Text;
-                let text = textNode.textContent || '';
-                let shouldReplace = false;
+                // textContent is decoded text, so escape every piece before it is turned back into HTML.
+                const text = textNode.textContent || '';
+                const wrapMatches = (value: string) =>
+                    value.split(textToMatch).map(escapeHtml).join(`<${tag}>${escapeHtml(textToMatch)}</${tag}>`);
+                let newHtml: string | null = null;
                 if (scopeWord) {
-                    if (text.includes(scopeWord)) {
-                        const newHtml = text.replace(new RegExp(escapeRegExp(scopeWord), 'g'), (wordMatch) => {
-                            return wordMatch.replace(new RegExp(escapeRegExp(textToMatch), 'g'), `<${tag}>${textToMatch}</${tag}>`);
-                        });
-                        if (newHtml !== text) {
-                            text = newHtml;
-                            shouldReplace = true;
-                        }
+                    if (text.includes(scopeWord) && scopeWord.includes(textToMatch)) {
+                        newHtml = text.split(scopeWord).map(escapeHtml).join(wrapMatches(scopeWord));
                     }
-                } else {
-                    if (text.includes(textToMatch)) {
-                        text = text.replace(new RegExp(escapeRegExp(textToMatch), 'g'), `<${tag}>${textToMatch}</${tag}>`);
-                        shouldReplace = true;
-                    }
+                } else if (text.includes(textToMatch)) {
+                    newHtml = wrapMatches(text);
                 }
-                if (shouldReplace) {
-                    const fragment = document.createRange().createContextualFragment(text);
+                if (newHtml !== null) {
+                    const fragment = document.createRange().createContextualFragment(newHtml);
                     if (textNode.parentNode) {
                         textNode.parentNode.replaceChild(fragment, textNode);
                     }
@@ -106,15 +133,14 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
   switch (item.type) {
     case ComponentType.Row:
     case ComponentType.Container:
-        // Recursive call for nested rows/containers
-        return generateRowHtml(item as RowItem, isEditable);
+        // Recursive call for nested rows/containers. generateRowHtml returns a <tr>, so it needs its own table here.
+        return `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse: collapse; width: 100%;"><tbody>${generateRowHtml(item as RowItem, isEditable)}</tbody></table>`;
     case ComponentType.Text: {
       const { content, fontSize, fontWeight, color, link, fontFamily, formatLinkAsTel, conditionalFormats, lineHeight } = item as TextItem;
       const fontStack = getFontStack(fontFamily);
       const style = `font-family: ${fontStack}; font-size: ${fontSize}px; font-weight: ${fontWeight}; color: ${color}; margin: 0; padding: 0; line-height: ${lineHeight}; word-break: break-word;`;
       
-      const isHtml = /<[a-z][\s\S]*>/i.test(content);
-      let htmlContent = isHtml ? content : encodeHtmlEntities(content).replace(/\n/g, '<br />');
+      let htmlContent = toSafeHtml(content);
 
       if (conditionalFormats && conditionalFormats.length > 0) {
           htmlContent = applyConditionalFormats(htmlContent, conditionalFormats);
@@ -124,20 +150,20 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
           const finalLink = formatLinkAsTel ? formatTelLink(link) : link;
           const linkStyle = `text-decoration: none; ${style}`;
           const telAttr = (isEditable && formatLinkAsTel) ? ' data-editable-tel="true"' : '';
-          return `<a href="${finalLink}" target="_blank" style="${linkStyle}"${telAttr}${editableAttr}>${htmlContent}</a>`;
+          return `<a href="${escapeHtml(finalLink)}" target="_blank" style="${linkStyle}"${telAttr}${editableAttr}>${htmlContent}</a>`;
       }
       return `<div style="${style}"${editableAttr}>${htmlContent}</div>`;
     }
     case ComponentType.Image: {
       const { src, alt, width, link, formatLinkAsTel } = item as ImageItem;
       const imgSrc = src || `https://via.placeholder.com/${width}`;
-      const imgTag = `<img src="${imgSrc}" alt="${encodeHtmlEntities(alt)}" width="${width}" border="0" style="display: block; border: 0; max-width: 100%;" />`;
+      const imgTag = `<img src="${escapeHtml(imgSrc)}" alt="${encodeHtmlEntities(escapeHtml(alt))}" width="${width}" border="0" style="display: block; border: 0; max-width: 100%;" />`;
       if (link) {
         if (isEditable && formatLinkAsTel) {
             return imgTag;
         }
         const finalLink = formatLinkAsTel ? formatTelLink(link) : link;
-        return `<a href="${finalLink}" target="_blank">${imgTag}</a>`;
+        return `<a href="${escapeHtml(finalLink)}" target="_blank">${imgTag}</a>`;
       }
       return imgTag;
     }
@@ -174,14 +200,16 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
                commonStyles.push('position: relative;');
                commonStyles.push(`top: ${link.verticalOffset}px;`);
           }
+          const iconKey = link.network;
+          const iconSource = link.iconType === 'custom' && link.customIconUrl ? 'custom' : 'prebuilt';
           let iconHtml: string;
           if (link.iconType === 'custom' && link.customIconUrl) {
-              iconHtml = `<img src="${link.customIconUrl}" width="${link.width}" height="${link.height}" alt="${link.network} icon" border="0" style="display: block; border: 0;" />`;
+              iconHtml = `<img src="${escapeHtml(link.customIconUrl)}" width="${link.width}" height="${link.height}" alt="${link.network} icon" border="0" style="display: block; border: 0;" />`;
           } else {
-              iconHtml = socialIconToHtml(link.network, link.width, link.height, iconColor);
+              iconHtml = `<img src="${escapeHtml(prebuiltIconUrl('social', link.network, iconColor, link.width, link.height))}" width="${link.width}" height="${link.height}" alt="${link.network} icon" border="0" style="display: block; border: 0;" />`;
           }
           
-          const finalLink = link.formatLinkAsTel ? formatTelLink(link.url) : link.url;
+          const finalLink = escapeHtml(link.formatLinkAsTel ? formatTelLink(link.url) : link.url);
           
           if (link.text) {
                const textStyle = `${labelStyle} padding-left: ${labelGapValue}px; text-decoration: none;`;
@@ -190,19 +218,20 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
                const linkEnd = `</a>`;
                
                return `
-                <table cellpadding="0" cellspacing="0" border="0" style="${tableStyles}">
+                <table cellpadding="0" cellspacing="0" border="0" style="${tableStyles}" data-key="${iconKey}" data-icon-source="${iconSource}">
                     <tr>
                         <td valign="middle" style="line-height: 0;">${linkStart}${iconHtml}${linkEnd}</td>
-                        <td valign="middle" style="${textStyle}">${linkStart}${link.text}${linkEnd}</td>
+                        <td valign="middle" style="${textStyle}">${linkStart}${toSafeHtml(link.text)}${linkEnd}</td>
                     </tr>
                 </table>
                `;
           } else {
               const linkStyles = ['text-decoration: none;', ...commonStyles];
-              return `<a href="${finalLink}" target="_blank" style="${linkStyles.join(' ')}">${iconHtml}</a>`;
+              return `<a href="${finalLink}" target="_blank" style="${linkStyles.join(' ')}" data-key="${iconKey}" data-icon-source="${iconSource}">${iconHtml}</a>`;
           }
       }).join('');
-      return `<div>${iconsHtml}</div>`;
+      // data-* attributes let htmlParser rebuild this component (icon keys and spacing can't be read back from the markup alone).
+      return `<div data-layout="${layout}" data-gap="${gapValue}" data-icon-color="${escapeHtml(iconColor)}">${iconsHtml}</div>`;
     }
     case ComponentType.Icons: {
       const { links, iconColor, layout, labelFontFamily, labelFontSize, labelFontWeight, labelColor, labelGap, gap: parentGap } = item as IconsItem;
@@ -237,14 +266,16 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
                commonStyles.push('position: relative;');
                commonStyles.push(`top: ${link.verticalOffset}px;`);
           }
+          const iconKey = link.icon;
+          const iconSource = link.iconType === 'custom' && link.customIconUrl ? 'custom' : 'prebuilt';
           let iconHtml: string;
           if (link.iconType === 'custom' && link.customIconUrl) {
-              iconHtml = `<img src="${link.customIconUrl}" width="${link.width}" height="${link.height}" alt="contact icon" border="0" style="display: block; border: 0;" />`;
+              iconHtml = `<img src="${escapeHtml(link.customIconUrl)}" width="${link.width}" height="${link.height}" alt="contact icon" border="0" style="display: block; border: 0;" />`;
           } else {
-              iconHtml = contactIconToHtml(link.icon, link.width, link.height, iconColor);
+              iconHtml = `<img src="${escapeHtml(prebuiltIconUrl('contact', link.icon, iconColor, link.width, link.height))}" width="${link.width}" height="${link.height}" alt="${link.icon} icon" border="0" style="display: block; border: 0;" />`;
           }
           
-          const finalLink = link.formatLinkAsTel ? formatTelLink(link.url) : link.url;
+          const finalLink = escapeHtml(link.formatLinkAsTel ? formatTelLink(link.url) : link.url);
           
           if (link.text) {
                const textStyle = `${labelStyle} padding-left: ${labelGapValue}px; text-decoration: none;`;
@@ -253,19 +284,20 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
                const linkEnd = `</a>`;
                
                return `
-                <table cellpadding="0" cellspacing="0" border="0" style="${tableStyles}">
+                <table cellpadding="0" cellspacing="0" border="0" style="${tableStyles}" data-key="${iconKey}" data-icon-source="${iconSource}">
                     <tr>
                         <td valign="middle" style="line-height: 0;">${linkStart}${iconHtml}${linkEnd}</td>
-                        <td valign="middle" style="${textStyle}">${linkStart}${link.text}${linkEnd}</td>
+                        <td valign="middle" style="${textStyle}">${linkStart}${toSafeHtml(link.text)}${linkEnd}</td>
                     </tr>
                 </table>
                `;
           } else {
               const linkStyles = ['text-decoration: none;', ...commonStyles];
-              return `<a href="${finalLink}" target="_blank" style="${linkStyles.join(' ')}">${iconHtml}</a>`;
+              return `<a href="${finalLink}" target="_blank" style="${linkStyles.join(' ')}" data-key="${iconKey}" data-icon-source="${iconSource}">${iconHtml}</a>`;
           }
       }).join('');
-      return `<div>${iconsHtml}</div>`;
+      // data-* attributes let htmlParser rebuild this component (icon keys and spacing can't be read back from the markup alone).
+      return `<div data-layout="${layout}" data-gap="${gapValue}" data-icon-color="${escapeHtml(iconColor)}">${iconsHtml}</div>`;
     }
     case ComponentType.Spacer: {
       const { height } = item as SpacerItem;
@@ -293,8 +325,8 @@ function generateComponentHtml(item: SignatureItem, isEditable = false): string 
             <table cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse;">
                 <tr>
                     <td ${bgcolorAttr} style="${bgStyle} border-radius: ${borderRadius}px; padding: 8px 16px; text-align: center;">
-                        <a href="${finalLink}" target="_blank" style="color: ${textColor}; font-family: ${fontStack}; font-size: ${fontSize}px; font-weight: ${fontWeight}; text-decoration: none; display: inline-block; border: none; cursor: pointer;">
-                            ${encodeHtmlEntities(text)}
+                        <a href="${escapeHtml(finalLink)}" target="_blank" style="color: ${textColor}; font-family: ${fontStack}; font-size: ${fontSize}px; font-weight: ${fontWeight}; text-decoration: none; display: inline-block; border: none; cursor: pointer;">
+                            ${encodeHtmlEntities(escapeHtml(text))}
                         </a>
                     </td>
                 </tr>
@@ -378,10 +410,11 @@ function generateRowHtml(row: RowItem, isEditable: boolean): string {
             const paddingStyle = `padding: ${pt}px ${pr}px ${pb}px ${pl}px;`;
             const content = generateComponentHtml(item, isEditable);
 
+            // data-type tells htmlParser which component this cell holds.
             if (isColumnLayout) {
-                return `<tr><td align="${align}" valign="${valign}" style="${paddingStyle} line-height: 1.4;">${content}</td></tr>`;
+                return `<tr><td align="${align}" valign="${valign}" style="${paddingStyle} line-height: 1.4;" data-type="${item.type}">${content}</td></tr>`;
             } else {
-                return `<td valign="${valign}" align="${align}" style="${paddingStyle} line-height: 1.4;">${content}</td>`;
+                return `<td valign="${valign}" align="${align}" style="${paddingStyle} line-height: 1.4;" data-type="${item.type}">${content}</td>`;
             }
         }).join('');
         
@@ -443,8 +476,10 @@ export function generateSignatureHtml(rows: RowItem[], maxWidth: number, tablePr
       })
       .join('\n');
 
-    const fontStyleBlock = (googleFontImports || fontFaces) 
-        ? `<style type="text/css">\n@media screen {\n${googleFontImports}\n${fontFaces}\n}\n</style>` 
+    // @import is only valid at the top of a stylesheet, so it can't go inside @media.
+    const fontFaceBlock = fontFaces ? `@media screen {\n${fontFaces}\n}` : '';
+    const fontStyleBlock = (googleFontImports || fontFaces)
+        ? `<style type="text/css">\n${googleFontImports}\n${fontFaceBlock}\n</style>`
         : '';
 
     const editableBlock = isEditable ? `
@@ -487,9 +522,11 @@ ${fontStyleBlock}
 export function resolveMappings(rows: RowItem[], data: Record<string, string>): RowItem[] {
     const clonedRows: RowItem[] = JSON.parse(JSON.stringify(rows));
 
-    const resolveValue = (value: any, mappingKey: string, data: Record<string, string>) => {
-        if (value[mappingKey] && data[value[mappingKey]]) {
-            return data[value[mappingKey]];
+    // An empty CSV value is a real value (e.g. no mobile number), so only a missing column falls back to the template.
+    const resolveValue = (value: any, mappingKey: string, data: Record<string, string>): string | null => {
+        const column = value[mappingKey];
+        if (column && data[column] !== undefined && data[column] !== null) {
+            return data[column];
         }
         return null;
     }
@@ -504,7 +541,11 @@ export function resolveMappings(rows: RowItem[], data: Record<string, string>): 
              } else {
                  switch (item.type) {
                     case ComponentType.Text:
-                        item.content = resolveValue(item, 'contentMapping', data) ?? item.content;
+                    {
+                        // Text content may be HTML, so CSV values are escaped here to keep them plain text.
+                        const mappedContent = resolveValue(item, 'contentMapping', data);
+                        item.content = mappedContent !== null ? escapeHtml(mappedContent) : item.content;
+                    }
                         item.link = resolveValue(item, 'linkMapping', data) ?? item.link;
                         break;
                     case ComponentType.Image:
