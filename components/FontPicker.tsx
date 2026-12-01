@@ -136,11 +136,11 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
 
     return (
         <div>
-            <label className="block text-sm font-medium text-[--text-color-secondary] mb-1">{label}</label>
+            <label className="field-label">{label}</label>
             <select
                 value={value}
                 onChange={handleFontChange}
-                className="block w-full px-3 py-2 bg-[--surface] border border-[--border-color] rounded-md shadow-[--shadow-inset] focus:outline-none focus:ring-[--primary] focus:border-[--primary] sm:text-sm transition-all duration-300"
+                className="select-field"
                 style={{ fontFamily: value }}
             >
                 <optgroup label="Web Safe Fonts">
@@ -164,7 +164,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
                 </button>
             </div>
             {showAddForm && (
-                <div className="mt-3 p-3 bg-[--surface-secondary] border border-[--border-color] rounded-md space-y-4 transition-all duration-300">
+                <div className="mt-3 p-3 bg-[--surface-secondary] border border-[--border-color] rounded-md space-y-4">
                     {/* Your Added Fonts */}
                     {customFonts.length > 0 && (
                          <div>
@@ -173,7 +173,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
                                 {customFonts.map(font => (
                                     <div key={font.name} className="flex justify-between items-center text-sm bg-[--surface] p-1.5 rounded border border-[--border-color]">
                                         <span style={{ fontFamily: font.name }}>{font.name}</span>
-                                        <button onClick={() => handleRemoveFont(font.name)} className="text-[--danger] hover:text-[--danger-hover] font-bold px-1 text-lg leading-none">&times;</button>
+                                        <button type="button" onClick={() => handleRemoveFont(font.name)} aria-label={`Remove ${font.name}`} className="text-[var(--danger)] hover:text-[var(--danger-hover)] font-bold px-1 text-lg leading-none">&times;</button>
                                     </div>
                                 ))}
                             </div>
@@ -189,7 +189,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="e.g., Lato, Merriweather..."
-                                className="block w-full text-sm mt-1 px-2 py-1.5 border border-[--border-color] rounded-md bg-[--surface] shadow-[--shadow-inset]"
+                                className="input-field mt-1"
                             />
                              {isLoading && <div className="absolute right-2 top-1/2 -translate-y-1/2 mt-0.5"><SpinnerIcon /></div>}
                         </div>
@@ -202,7 +202,7 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
                                         <span style={{ fontFamily: font }}>{font}</span>
                                         <button 
                                             onClick={() => handleAddGoogleFont(font)} 
-                                            className="text-xs px-2 py-0.5 rounded bg-[--primary]/20 text-[--primary] hover:bg-[--primary] hover:text-[--primary-text] disabled:bg-[--surface-inset] disabled:text-[--text-color-light] transition-all duration-200"
+                                            className="text-xs px-2 py-0.5 rounded bg-accent-soft text-accent-soft-ink hover:bg-[var(--primary)] hover:text-[var(--primary-text)] disabled:bg-[--surface-inset] disabled:text-[--text-color-light]"
                                             disabled={isAdded}
                                         >
                                             {isAdded ? 'Added' : 'Add'}
@@ -221,14 +221,14 @@ export function FontPicker({ label, value, onChange, customFonts, setCustomFonts
                             value={newFontName}
                             onChange={(e) => setNewFontName(e.target.value)}
                             placeholder="Font Name (e.g., Futura Round)"
-                            className="block w-full text-sm px-2 py-1.5 border border-[--border-color] rounded-md bg-[--surface] shadow-[--shadow-inset]"
+                            className="input-field"
                         />
                         <input
                             type="text"
                             value={newFontUrl}
                             onChange={(e) => setNewFontUrl(e.target.value)}
                             placeholder="Font File URL (.ttf, .woff, etc.)"
-                            className="block w-full text-sm px-2 py-1.5 border border-[--border-color] rounded-md bg-[--surface] shadow-[--shadow-inset]"
+                            className="input-field"
                         />
                         <button
                             onClick={handleAddDirectFont}

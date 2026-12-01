@@ -1,98 +1,112 @@
-
-import React from 'react';
-import { CreationMode } from '../BulkCreatorPage';
+import React, { useId } from 'react';
+import { CreationMode } from '../types';
+import { FieldOptions, useFieldContext } from '../state/FieldContext';
+import { fieldDef } from '../utils/fields';
 
 interface DataMapperProps {
   label: string;
   value: string;
   mapping?: string;
-  headers: string[];
+  /** Kept for older call sites; the options now come from FieldContext. */
+  headers?: string[];
   onValueChange: (value: string) => void;
   onMappingChange: (mapping?: string) => void;
   placeholder?: string;
   isLink?: boolean;
   formatAsTel?: boolean;
   onFormatAsTelChange?: (value: boolean) => void;
-  mode: CreationMode;
+  mode?: CreationMode;
 }
 
-const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <label className="block text-sm font-medium text-[--text-color-secondary] mb-1">{children}</label>
-);
-
-const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = (props) => (
-  <input {...props} className={`input-field block w-full px-3 py-2 sm:text-sm disabled:opacity-50 ${props.className || ''}`} />
-);
-
-const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = (props) => (
-  <select {...props} className={`select-field block w-full px-3 py-2 sm:text-sm ${props.className || ''}`} />
-);
-
-export function DataMapper({ 
-    label, 
-    value, 
-    mapping, 
-    headers, 
-    onValueChange, 
-    onMappingChange, 
-    placeholder,
-    isLink = false,
-    formatAsTel = false,
-    onFormatAsTelChange,
-    mode
+/**
+ * One setting that can either be typed in, or filled from a field: your details in single mode,
+ * or a spreadsheet column in bulk mode.
+ */
+export function DataMapper({
+  label,
+  value,
+  mapping,
+  onValueChange,
+  onMappingChange,
+  placeholder,
+  isLink = false,
+  formatAsTel = false,
+  onFormatAsTelChange,
 }: DataMapperProps) {
-  const isMapped = !!mapping;
+  const { mode, options, data, setFieldValue, labelFor } = useFieldContext();
+  const inputId = useId();
+  const fillId = useId();
+  const telId = useId();
 
-  const handleSelectChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedValue = event.target.value;
-    onMappingChange(selectedValue ? selectedValue : undefined);
-  };
+  // Only worth asking once there's a link to format.
+  const telToggle = isLink && onFormatAsTelChange && (mapping || value.trim()) && (
+    <label htmlFor={telId} className="mt-2 flex items-center gap-2 text-[13px] text-ink-2">
+      <input id={telId} type="checkbox" checked={formatAsTel} onChange={e => onFormatAsTelChange(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
+      It’s a phone number (opens the phone app)
+    </label>
+  );
 
-  if (mode === 'single') {
+  if (mapping) {
+    if (mode === 'single' && setFieldValue) {
+      return (
+        <div>
+          <label htmlFor={inputId} className="field-label">{label}</label>
+          <input
+            id={inputId}
+            className="input-field"
+            value={data?.[mapping] ?? ''}
+            onChange={e => setFieldValue(mapping, e.target.value)}
+            placeholder={fieldDef(mapping)?.placeholder}
+          />
+          <p className="field-help">
+            From your details ({labelFor(mapping)}), so it changes there too.{' '}
+            <button
+              type="button"
+              className="underline underline-offset-2 text-ink-2 hover:text-ink"
+              onClick={() => {
+                onValueChange(data?.[mapping] ?? '');
+                onMappingChange(undefined);
+              }}
+            >
+              Type something else instead
+            </button>
+          </p>
+          {telToggle}
+        </div>
+      );
+    }
+    const current = data?.[mapping];
     return (
       <div>
-        <Label>{label}</Label>
-        <Input
-          type="text"
-          value={value}
-          onChange={(e) => onValueChange(e.target.value)}
-          placeholder={placeholder}
-        />
+        <label htmlFor={inputId} className="field-label">{label}</label>
+        <select id={inputId} className="select-field" value={mapping} onChange={e => onMappingChange(e.target.value || undefined)}>
+          <option value="">Type it in instead</option>
+          <FieldOptions options={options.some(o => o.value === mapping) ? options : [...options, { value: mapping, label: mapping, group: 'columns' }]} mode={mode} />
+        </select>
+        <p className="field-help">
+          {data
+            ? current && current.trim()
+              ? <>For this person: <span className="text-ink-2">{current}</span></>
+              : 'Empty for this person, so it’s left out of their signature.'
+            : `Filled in from “${labelFor(mapping)}” for each person.`}
+        </p>
+        {telToggle}
       </div>
     );
   }
 
   return (
     <div>
-      <Label>{label}</Label>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <Input
-          type="text"
-          value={isMapped ? `{{${mapping}}}` : value}
-          onChange={(e) => onValueChange(e.target.value)}
-          disabled={isMapped}
-          placeholder={placeholder}
-        />
-        <Select value={mapping || ''} onChange={handleSelectChange}>
-          <option value="">-- No Mapping --</option>
-          {headers.map(header => (
-            <option key={header} value={header}>{header}</option>
-          ))}
-        </Select>
+      <label htmlFor={inputId} className="field-label">{label}</label>
+      <input id={inputId} type="text" className="input-field" value={value} onChange={e => onValueChange(e.target.value)} placeholder={placeholder} />
+      <div className="mt-2 flex items-center gap-2">
+        <label htmlFor={fillId} className="text-[12px] text-ink-3 whitespace-nowrap">{mode === 'single' ? 'Or use your' : 'Or fill from'}</label>
+        <select id={fillId} className="select-field !min-h-[32px] !py-1 text-[13px]" value="" onChange={e => onMappingChange(e.target.value || undefined)}>
+          <option value="">{mode === 'single' ? 'Choose a detail…' : 'Choose a field…'}</option>
+          <FieldOptions options={options} mode={mode} />
+        </select>
       </div>
-      {isLink && isMapped && onFormatAsTelChange && (
-        <div className="mt-2">
-            <label className="flex items-center text-sm text-[--text-color-secondary]">
-                <input
-                    type="checkbox"
-                    checked={formatAsTel}
-                    onChange={(e) => onFormatAsTelChange(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-[--primary] focus:ring-[--primary] mr-2"
-                />
-                Format link as a phone number (tel:)
-            </label>
-        </div>
-      )}
+      {telToggle}
     </div>
   );
 }

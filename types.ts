@@ -76,6 +76,7 @@ export interface SocialLink {
   width: number;
   height: number;
   urlMapping?: string;
+  textMapping?: string;
   iconType: 'prebuilt' | 'custom';
   customIconUrl?: string;
   customIconUrlMapping?: string;
@@ -109,6 +110,7 @@ export interface IconLink {
   width: number;
   height: number;
   urlMapping?: string;
+  textMapping?: string;
   iconType: 'prebuilt' | 'custom';
   customIconUrl?: string;
   customIconUrlMapping?: string;
@@ -243,3 +245,23 @@ export interface CompatibilityResult {
     message: string;
     status: CompatibilityStatus;
 }
+
+
+// Everything the editor needs to draw and generate one signature design.
+export interface BuilderState {
+  rows: RowItem[];
+  maxWidth: number;
+  tableProperties: TableProperties;
+}
+
+// 'single' makes one signature from the person's own details; 'bulk' makes one per spreadsheet row.
+export type CreationMode = 'single' | 'bulk';
+
+export interface CsvData {
+  fileName: string;
+  headers: string[];
+  rows: Record<string, string>[];
+}
+
+// How each field the design uses gets its value in bulk mode: from a spreadsheet column, or the same fixed text for everyone.
+export type FieldMatch = Record<string, { column?: string; fixed?: string }>;

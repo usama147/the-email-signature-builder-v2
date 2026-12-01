@@ -1,74 +1,75 @@
-import React, { useState, useEffect } from 'react';
-import { HomePage } from './HomePage';
-import { BulkCreatorPage, CreationMode } from './BulkCreatorPage';
-import { SettingsIcon } from './components/icons';
-import { SettingsModal } from './components/SettingsModal';
+import React, { useEffect } from 'react';
+import { ProjectProvider, useProject } from './state/ProjectContext';
+import { ToastProvider } from './components/ui/Toast';
+import { navigate, useRoute } from './utils/router';
+import { HomePage } from './pages/HomePage';
+import { DetailsPage } from './pages/DetailsPage';
+import { DesignPage } from './pages/DesignPage';
+import { ExportPage } from './pages/ExportPage';
+import { TeamDataPage } from './pages/TeamDataPage';
+import { TeamCheckPage } from './pages/TeamCheckPage';
+import { TeamResultsPage } from './pages/TeamResultsPage';
 
-type Page = 'home' | 'create';
-export type Theme = 'default' | 'neomorphism' | 'glassmorphism' | 'liquid-glass';
+function Routes() {
+  const route = useRoute();
+  const { project, startProject } = useProject();
+  const wantsTeam = route.startsWith('/team');
+  const wantsSingle = route.startsWith('/me');
 
-function App() {
-  const [page, setPage] = useState<Page>('home');
-  const [mode, setMode] = useState<CreationMode>('bulk');
-  const [theme, setTheme] = useState<Theme>('liquid-glass'); // Default set to liquid-glass
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-
+  // A link to a step needs a project of the right kind; start one, or go home rather than show a blank page.
   useEffect(() => {
-    const savedTheme = localStorage.getItem('app-theme');
-    const validThemes: Theme[] = ['default', 'neomorphism', 'glassmorphism', 'liquid-glass'];
-    if (savedTheme && validThemes.includes(savedTheme as Theme)) {
-      setTheme(savedTheme as Theme);
+    if (!project && (wantsTeam || wantsSingle)) {
+      startProject(wantsTeam ? 'bulk' : 'single');
+      navigate(wantsTeam ? '/team/data' : '/me/details', { replace: true });
+    } else if (project && ((wantsTeam && project.mode !== 'bulk') || (wantsSingle && project.mode !== 'single'))) {
+      navigate('/', { replace: true });
     }
-  }, []);
+  }, [project, wantsTeam, wantsSingle, startProject]);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('app-theme', theme);
-  }, [theme]);
+    const titles: Record<string, string> = {
+      '/': 'Email Signature Builder',
+      '/me/details': 'Your details · Email Signature Builder',
+      '/me/design': 'Design · Email Signature Builder',
+      '/me/get': 'Get your signature · Email Signature Builder',
+      '/team/data': 'Your team · Email Signature Builder',
+      '/team/design': 'Design · Email Signature Builder',
+      '/team/check': 'Check · Email Signature Builder',
+      '/team/get': 'Get signatures · Email Signature Builder',
+    };
+    document.title = titles[route] ?? 'Email Signature Builder';
+  }, [route]);
 
-  const navigateToCreate = (creationMode: CreationMode) => {
-    setMode(creationMode);
-    setPage('create');
-  };
+  if (route !== '/' && (!project || (wantsTeam && project.mode !== 'bulk') || (wantsSingle && project.mode !== 'single'))) return null;
 
-  const navigateToHome = () => {
-    setPage('home');
-  };
-
-  return (
-    <div className="min-h-screen bg-transparent text-[--text-color] font-sans">
-      <header className="bg-[--surface] shadow-[--shadow-1] border-b border-[--border-color] transition-all duration-300 sticky top-0 z-40" data-glass>
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
-            <h1 className="text-xl sm:text-2xl font-black text-[--text-color] hover:text-[--primary] cursor-pointer transition-all duration-300" onClick={navigateToHome}>
-              The Email Signature Builder
-            </h1>
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => setIsSettingsOpen(true)}
-                className="btn btn-icon rounded-full border border-[--border-color] bg-[--surface-secondary] hover:bg-[--surface-tertiary] text-[--text-color-secondary] flex-shrink-0"
-                title="Change Appearance"
-              >
-                <SettingsIcon />
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
-      <main className="container mx-auto p-4 sm:p-6 lg:p-8">
-        {page === 'home' && <HomePage onNavigateToCreate={navigateToCreate} theme={theme} />}
-        {page === 'create' && <BulkCreatorPage mode={mode} onNavigateHome={navigateToHome} theme={theme} />}
-      </main>
-      
-      {isSettingsOpen && (
-        <SettingsModal
-          currentTheme={theme}
-          onThemeChange={setTheme}
-          onClose={() => setIsSettingsOpen(false)}
-        />
-      )}
-    </div>
-  );
+  switch (route) {
+    case '/me/details': return <DetailsPage />;
+    case '/me/design':
+    case '/team/design': return <DesignPage />;
+    case '/me/get': return <ExportPage />;
+    case '/team/data': return <TeamDataPage />;
+    case '/team/check': return <TeamCheckPage />;
+    case '/team/get': return <TeamResultsPage />;
+    default: return <HomePage />;
+  }
 }
 
-export default App;
+export default function App() {
+  return (
+    <ProjectProvider>
+      <ToastProvider>
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2" onClick={e => {
+          e.preventDefault();
+          const main = document.querySelector('main');
+          if (main) {
+            main.setAttribute('tabindex', '-1');
+            main.focus();
+          }
+        }}>
+          Skip to content
+        </a>
+        <Routes />
+      </ToastProvider>
+    </ProjectProvider>
+  );
+}
