@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DndContext,
   KeyboardSensor,
@@ -12,36 +12,31 @@ import {
   CollisionDetection,
   pointerWithin,
   rectIntersection,
-  closestCorners,
-  getFirstCollision,
 } from '@dnd-kit/core';
-import {
-  arrayMove,
-  sortableKeyboardCoordinates,
-} from '@dnd-kit/sortable';
-import { Sidebar } from './Sidebar';
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { BuilderState, ComponentType, CreationMode, CustomFont, RowItem, SelectableItem, SignatureItem, SignatureTemplate } from '../types';
 import { Canvas } from './Canvas';
+import { CanvasContext, CanvasActions } from './CanvasContext';
 import { PropertiesPanel } from './PropertiesPanel';
-import { Preview } from './Preview';
-import { SidebarItem } from './SidebarItem';
-import { ComponentType, RowItem, SignatureItem, SelectableItem, TableProperties, CustomFont, SignatureTemplate, TextItem } from '../types';
-import { SIDEBAR_COMPONENTS } from '../constants';
-import { createNewItem } from '../utils/itemFactory';
-import { findItem, removeItem, insertItem, findContainerId, updateItem } from '../utils/itemUtils';
+import { AddPanel } from './AddPanel';
+import { LayerPanel } from './LayerPanel';
 import { TemplateLibrary } from './TemplateLibrary';
-import { presets } from '../presets';
-import { WysiwygEditor } from './WysiwygEditor';
 import { SaveTemplateModal } from './SaveTemplateModal';
-import { UndoIcon, RedoIcon } from './icons';
-import { CreationMode } from '../BulkCreatorPage';
-import { parseHtmlToState } from '../utils/htmlParser';
-import { BuilderState } from '../BulkCreatorPage';
-import { Theme } from '../App';
+import { WysiwygEditor } from './WysiwygEditor';
+import { createNewItem } from '../utils/itemFactory';
+import {
+  addItemNear, duplicateItem, findContainerId, findItem, insertItem, moveItem, removeItem, siblingPosition, updateItem, wrapInContainer,
+} from '../utils/itemUtils';
+import { generateSignatureHtml, resolveMappings } from '../utils/htmlGenerator';
+import { FieldContextValue, FieldProvider } from '../state/FieldContext';
+import { TYPE_META, itemName, typeLabel } from './itemMeta';
+import { useToast } from './ui/Toast';
+import {
+  BookmarkIcon, CloseIcon, FolderIcon, LayersIcon, MailIcon, MonitorIcon, PhoneDeviceIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon,
+} from './ui/icons';
 
 interface SignatureBuilderProps {
   mode: CreationMode;
-  csvHeaders: string[];
-  csvData: Record<string, string>[];
   builderState: BuilderState;
   setBuilderState: (updater: React.SetStateAction<BuilderState>) => void;
   undo: () => void;
@@ -52,31 +47,44 @@ interface SignatureBuilderProps {
   setSavedColors: (updater: React.SetStateAction<string[]>) => void;
   customFonts: CustomFont[];
   setCustomFonts: (updater: React.SetStateAction<CustomFont[]>) => void;
-  savedTemplates: SignatureTemplate[];
-  onSaveTemplate: (name: string) => void;
-  onDeleteTemplate: (id: string) => void;
-  onLoadTemplate: (template: SignatureTemplate) => void;
-  onImportTemplates: (templates: SignatureTemplate[]) => void;
-  onComplete: () => void;
-  actionButtonText: string;
-  theme: Theme;
+  fields: FieldContextValue;
+  savedTemplates?: SignatureTemplate[];
+  setSavedTemplates?: (updater: React.SetStateAction<SignatureTemplate[]>) => void;
+  /** Applies a template from the library. Defaults to replacing the design directly. */
+  onLoadTemplate?: (template: SignatureTemplate) => void;
+  /** Extra controls for the canvas toolbar, like the person switcher in bulk mode. */
+  toolbarStart?: React.ReactNode;
+  /** Shown above the canvas toolbar, e.g. the template name. */
+  templateLabel?: React.ReactNode;
 }
 
-function debounce<F extends (...args: any[]) => any>(func: F, waitFor: number) {
-    let timeout: ReturnType<typeof setTimeout> | null = null;
-    return (...args: Parameters<F>): void => {
-        if (timeout !== null) {
-            clearTimeout(timeout);
-        }
-        timeout = setTimeout(() => func(...args), waitFor);
-    };
+const isEditableTarget = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+};
+
+function useIsDesktop() {
+  const query = '(min-width: 1024px)';
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => setMatches(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+  return matches;
 }
 
+/** Finds the row or column that holds an item, so Escape can select "one level up". */
+function findParentId(rows: RowItem[], id: string): string | null {
+  const containerId = findContainerId(rows, id);
+  if (!containerId || containerId === 'root') return null;
+  return containerId;
+}
 
-export function SignatureBuilder({ 
+export function SignatureBuilder({
   mode,
-  csvHeaders, 
-  csvData, 
   builderState,
   setBuilderState,
   undo,
@@ -87,449 +95,507 @@ export function SignatureBuilder({
   setSavedColors,
   customFonts,
   setCustomFonts,
+  fields,
   savedTemplates,
-  onSaveTemplate,
-  onDeleteTemplate,
+  setSavedTemplates,
   onLoadTemplate,
-  onImportTemplates,
-  onComplete,
-  actionButtonText,
-  theme
+  toolbarStart,
+  templateLabel,
 }: SignatureBuilderProps) {
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [isTemplateLibraryOpen, setIsTemplateLibraryOpen] = useState(false);
-  
-  // Generic WYSIWYG state
-  const [wysiwygState, setWysiwygState] = useState<{
-      content: string;
-      onSave: (newContent: string) => void;
-  } | null>(null);
-
-  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
-  const [htmlError, setHtmlError] = useState<string | null>(null);
-
   const { rows, maxWidth, tableProperties } = builderState;
+  const toast = useToast();
+  const isDesktop = useIsDesktop();
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<'add' | 'layers'>('add');
+  const [mobileSheet, setMobileSheet] = useState<'add' | 'layers' | null>(null);
+  const [device, setDevice] = useState<'computer' | 'phone'>('computer');
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [wysiwyg, setWysiwyg] = useState<{ content: string; onSave: (c: string) => void } | null>(null);
 
-    const debouncedUpdate = useCallback(
-        debounce((html: string) => {
-            try {
-                if (!html.trim()) {
-                    setBuilderState(prev => ({...prev, rows: []}));
-                    setHtmlError(null);
-                    return;
-                }
-                const { builderState: newState, customFonts: parsedFonts } = parseHtmlToState(html);
-                setBuilderState(current => ({
-                    ...current,
-                    ...newState
-                }));
-
-                if (parsedFonts.length > 0) {
-                    setCustomFonts((currentFonts: CustomFont[]) => {
-                        const newFonts = [...currentFonts];
-                        parsedFonts.forEach(parsedFont => {
-                            // Add if a font with the same raw CSS doesn't already exist
-                            if (!newFonts.some(f => f.rawCss && f.rawCss === parsedFont.rawCss)) {
-                                newFonts.push(parsedFont);
-                            }
-                        });
-                        return newFonts;
-                    });
-                }
-
-                setHtmlError(null);
-            } catch (e: any) {
-                console.error("HTML parsing failed:", e);
-                setHtmlError(e.message || "Failed to parse HTML. The structure might be invalid.");
-            }
-        }, 500),
-        [setBuilderState, setCustomFonts]
-    );
-
-  const handleHtmlUpdate = (html: string) => {
-    debouncedUpdate(html);
-  };
-
-
+  const selectedItem = selectedItemId ? findItem(rows, selectedItemId) : null;
+  // Selection can point at something that undo just removed.
   useEffect(() => {
-    // Inject custom font stylesheets into the document head for live preview
-    const fontFaceStyleId = 'custom-fonts-style-fontface';
-    let fontFaceStyleTag = document.getElementById(fontFaceStyleId) as HTMLStyleElement;
-    if (!fontFaceStyleTag) {
-        fontFaceStyleTag = document.createElement('style');
-        fontFaceStyleTag.id = fontFaceStyleId;
-        document.head.appendChild(fontFaceStyleTag);
-    }
-    const fontFaces = customFonts
-        .filter(font => font.source === 'url')
-        .map(font => {
-            if (font.rawCss) {
-                return font.rawCss;
-            }
-            return `@font-face { font-family: '${font.name}'; src: url('${font.url}'); }`;
-        })
-        .join('\n');
-    fontFaceStyleTag.innerHTML = fontFaces;
-    
-    customFonts.filter(font => font.source === 'google').forEach(font => {
-        const linkId = `google-font-${font.name.replace(/\s+/g, '-')}`;
-        let linkTag = document.getElementById(linkId) as HTMLLinkElement;
-        
-        if (!linkTag) {
-            linkTag = document.createElement('link');
-            linkTag.id = linkId;
-            linkTag.rel = 'stylesheet';
-            document.head.appendChild(linkTag);
-        }
-        
-        // Update the href if it has changed (e.g. weights added)
-        if (linkTag.href !== font.url) {
-            linkTag.href = font.url;
-        }
-    });
+    if (selectedItemId && !selectedItem) setSelectedItemId(null);
+  }, [selectedItemId, selectedItem]);
 
+  // Load custom fonts into the page so the canvas shows them.
+  useEffect(() => {
+    const styleId = 'custom-fonts-style-fontface';
+    let tag = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!tag) {
+      tag = document.createElement('style');
+      tag.id = styleId;
+      document.head.appendChild(tag);
+    }
+    tag.textContent = customFonts
+      .filter(font => font.source === 'url')
+      .map(font => font.rawCss || `@font-face { font-family: '${font.name}'; src: url('${font.url}'); }`)
+      .join('\n');
+    customFonts.filter(font => font.source === 'google').forEach(font => {
+      const linkId = `google-font-${font.name.replace(/\s+/g, '-')}`;
+      let link = document.getElementById(linkId) as HTMLLinkElement | null;
+      if (!link) {
+        link = document.createElement('link');
+        link.id = linkId;
+        link.rel = 'stylesheet';
+        document.head.appendChild(link);
+      }
+      if (link.href !== font.url) link.href = font.url;
+    });
   }, [customFonts]);
-  
+
+  const setRows = useCallback((updater: (rows: RowItem[]) => RowItem[]) => {
+    setBuilderState(prev => ({ ...prev, rows: updater(prev.rows) }));
+  }, [setBuilderState]);
+
+  const labelOf = useCallback((item: SelectableItem) => (item.type === 'cell' ? item.displayName || 'Column' : itemName(item, fields.labelFor)), [fields.labelFor]);
+
+  const deleteItem = useCallback((id: string) => {
+    const item = findItem(rows, id);
+    if (!item) return;
+    const parent = findParentId(rows, id);
+    setRows(current => removeItem(current, id)[0] as RowItem[]);
+    setSelectedItemId(parent);
+    toast({ message: `Deleted “${labelOf(item)}”.`, action: { label: 'Undo', onClick: undo } });
+  }, [rows, setRows, toast, undo, labelOf]);
+
+  const duplicate = useCallback((id: string) => {
+    let newId: string | null = null;
+    setRows(current => {
+      const [next, copyId] = duplicateItem(current, id);
+      newId = copyId;
+      return next;
+    });
+    // The id comes back from the updater, which runs synchronously inside setState.
+    setTimeout(() => newId && setSelectedItemId(newId), 0);
+  }, [setRows]);
+
+  const addItem = useCallback((type: ComponentType) => {
+    const newItem = createNewItem(type, { maxWidth, tableProperties }) as SignatureItem;
+    setRows(current => addItemNear(current, newItem, selectedItemId));
+    setSelectedItemId(newItem.id);
+    setMobileSheet(null);
+    toast({ message: `Added ${TYPE_META[type].label.toLowerCase()}.`, action: { label: 'Undo', onClick: undo } });
+  }, [maxWidth, tableProperties, selectedItemId, setRows, toast, undo]);
+
+  const canvasActions: CanvasActions = useMemo(() => ({
+    selectedId: selectedItemId,
+    select: setSelectedItemId,
+    remove: deleteItem,
+    move: (id, delta) => setRows(current => moveItem(current, id, delta)),
+    duplicate,
+    position: id => siblingPosition(rows, id),
+    tableProperties,
+  }), [selectedItemId, deleteItem, setRows, duplicate, rows, tableProperties]);
+
+  // Keyboard shortcuts while the editor is open.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const typing = isEditableTarget(e.target);
+      if (mod && e.key.toLowerCase() === 'z' && !typing) {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y' && !typing) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (typing) return;
+      if (mod && e.key.toLowerCase() === 'd' && selectedItemId) {
+        e.preventDefault();
+        duplicate(selectedItemId);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedItemId) {
+        e.preventDefault();
+        deleteItem(selectedItemId);
+        return;
+      }
+      if (e.key === 'Escape' && selectedItemId) {
+        setSelectedItemId(findParentId(rows, selectedItemId));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo, selectedItemId, deleteItem, duplicate, rows]);
+
   const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-    useSensor(TouchSensor, {
-      // Press and hold for 250ms to start a drag
-      // This allows for scrolling on touch devices
-      activationConstraint: {
-          delay: 250,
-          tolerance: 5,
-      },
-    })
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } })
   );
+
+  const collisionDetection: CollisionDetection = useCallback(args => {
+    const pointer = pointerWithin(args);
+    return pointer.length > 0 ? pointer : rectIntersection(args);
+  }, []);
+
+  const handleDragStart = (event: DragStartEvent) => setActiveDragId(event.active.id as string);
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveDragId(null);
+    if (!over) return;
+    const activeId = active.id as string;
+    const overId = over.id as string;
+
+    if (active.data.current?.isSidebarItem) {
+      const newItem = createNewItem(active.id as ComponentType, { maxWidth, tableProperties }) as SignatureItem;
+      const structural = newItem.type === ComponentType.Row || newItem.type === ComponentType.Container;
+      setRows(current => {
+        const atRoot = structural ? (newItem as RowItem) : (wrapInContainer(newItem) as unknown as RowItem);
+        if (overId === 'root') return [...current, atRoot];
+        const placed = insertItem(current, newItem, overId);
+        return findItem(placed, newItem.id) ? placed : [...current, atRoot];
+      });
+      setSelectedItemId(newItem.id);
+      return;
+    }
+
+    if (activeId === overId) return;
+    const activeContainerId = findContainerId(rows, activeId);
+    const overContainerId = overId === 'root' ? 'root' : findContainerId(rows, overId);
+    if (!activeContainerId || !overContainerId) return;
+
+    if (activeContainerId === overContainerId && overId !== 'root') {
+      if (activeContainerId === 'root') {
+        setRows(current => arrayMove(current, current.findIndex(r => r.id === activeId), current.findIndex(r => r.id === overId)));
+        return;
+      }
+      const reorder = (current: RowItem[]): RowItem[] =>
+        current.map(row => ({
+          ...row,
+          cells: row.cells.map(cell => {
+            if (cell.id === activeContainerId) {
+              const from = cell.items.findIndex(i => i.id === activeId);
+              let to = cell.items.findIndex(i => i.id === overId);
+              if (to === -1 && overId === cell.id) to = cell.items.length - 1;
+              if (from !== -1 && to !== -1) return { ...cell, items: arrayMove(cell.items, from, to) };
+            }
+            return {
+              ...cell,
+              items: cell.items.map(i => (i.type === ComponentType.Row || i.type === ComponentType.Container ? reorder([i as RowItem])[0] : i)),
+            };
+          }),
+        }));
+      setRows(reorder);
+      return;
+    }
+
+    const [withoutItem, moved] = removeItem(rows, activeId);
+    if (!moved || moved.type === 'cell') return;
+    let next = overId === 'root'
+      ? [...withoutItem, moved.type === ComponentType.Row || moved.type === ComponentType.Container ? (moved as RowItem) : (wrapInContainer(moved as SignatureItem) as unknown as RowItem)]
+      : insertItem(withoutItem, moved, overId);
+    // insertItem can't place some drops (a container into itself). Keep the tree as it was rather than losing the item.
+    if (!findItem(next, activeId)) return;
+    setRows(() => next);
+  };
 
   const handleMaxWidthChange = (newWidth: number) => {
     setBuilderState(current => {
-      const previousWidth = current.maxWidth;
-      let newRows = current.rows;
-      if (previousWidth !== newWidth && newWidth > 0 && previousWidth > 0) {
-        newRows = current.rows.map(row => {
-            const gapSize = current.tableProperties.cellSpacing || 0;
-            const gaps = row.cells.length > 1 ? (row.cells.length - 1) * gapSize : 0;
-            
-            const previousAvailableWidth = previousWidth - gaps;
-            const newAvailableWidth = newWidth - gaps;
-
-            if (previousAvailableWidth <= 0 || newAvailableWidth <= 0) {
-                return row; // Can't scale, return original row
-            }
-
-            const scaleFactor = newAvailableWidth / previousAvailableWidth;
-
-            return {
-                ...row,
-                cells: row.cells.map(cell => ({
-                  ...cell,
-                  // Only scale cells with an explicit width. 'auto' (width=0) cells will be handled by flexbox.
-                  width: cell.width > 0 ? Math.round(cell.width * scaleFactor) : 0,
-                })),
-            };
-        });
-      }
+      const previous = current.maxWidth;
+      if (previous === newWidth || newWidth <= 0 || previous <= 0) return { ...current, maxWidth: newWidth };
+      const gap = current.tableProperties.cellSpacing || 0;
       return {
         ...current,
         maxWidth: newWidth,
-        rows: newRows
+        rows: current.rows.map(row => {
+          const gaps = row.cells.length > 1 ? (row.cells.length - 1) * gap : 0;
+          const from = previous - gaps;
+          const to = newWidth - gaps;
+          if (from <= 0 || to <= 0) return row;
+          const factor = to / from;
+          return { ...row, cells: row.cells.map(cell => ({ ...cell, width: cell.width > 0 ? Math.round(cell.width * factor) : 0 })) };
+        }),
       };
     });
   };
 
-  const handleDragStart = (event: DragStartEvent) => {
-    setActiveId(event.active.id as string);
+  const loadTemplate = (template: SignatureTemplate) => {
+    if (onLoadTemplate) onLoadTemplate(template);
+    else setBuilderState({ rows: JSON.parse(JSON.stringify(template.rows)), maxWidth: template.maxWidth, tableProperties: { ...template.tableProperties } });
+    setSelectedItemId(null);
+    setLibraryOpen(false);
+    toast({ message: `Now using “${template.name}”.`, action: { label: 'Undo', onClick: undo } });
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    setActiveId(null);
-    if (!over) return;
+  const phonePreviewHtml = useMemo(() => {
+    if (device !== 'phone') return '';
+    const resolved = fields.data ? resolveMappings(rows, fields.data, { pruneEmpty: true }) : rows;
+    return generateSignatureHtml(resolved, maxWidth, tableProperties, customFonts);
+  }, [device, rows, fields.data, maxWidth, tableProperties, customFonts]);
 
-    const activeId = active.id as string;
-    const overId = over.id as string;
-    
-    // Check if dragging from sidebar
-    const isSidebarItem = !!active.data.current?.isSidebarItem;
+  const activeItem = activeDragId ? findItem(rows, activeDragId) : null;
+  const dragLabel = activeDragId
+    ? TYPE_META[activeDragId]?.label ?? (activeItem ? labelOf(activeItem) : '')
+    : '';
 
-    if (isSidebarItem) {
-        const type = active.id as ComponentType;
-        const newItem = createNewItem(type, { maxWidth, tableProperties });
-        
-        setBuilderState(prev => ({...prev, rows: insertItem(prev.rows, newItem, overId)}));
-        setSelectedItemId(newItem.id);
-    } else {
-        // Reordering existing items in Canvas
-        if (active.id === over.id) return;
-
-        const activeContainerId = findContainerId(rows, activeId);
-        const overContainerId = findContainerId(rows, overId);
-
-        if (!activeContainerId || !overContainerId) return;
-
-        // 1. Reordering within the SAME container
-        if (activeContainerId === overContainerId) {
-            if (activeContainerId === 'root') {
-                const oldIndex = rows.findIndex(r => r.id === activeId);
-                const newIndex = rows.findIndex(r => r.id === overId);
-                setBuilderState(prev => ({...prev, rows: arrayMove(prev.rows, oldIndex, newIndex)}));
-            } else {
-                // It's inside a cell or container
-                setBuilderState(prev => {
-                    // Deep update helper to find the container and reorder its items
-                    const updateRecursively = (currentRows: RowItem[]): RowItem[] => {
-                        return currentRows.map(row => {
-                            if (row.id === activeContainerId) {
-                                return row;
-                            }
-                            
-                            const newCells = row.cells.map(cell => {
-                                if (cell.id === activeContainerId) {
-                                    const oldIndex = cell.items.findIndex(i => i.id === activeId);
-                                    let newIndex = cell.items.findIndex(i => i.id === overId);
-                                    
-                                    // Handle drop on empty space of the same cell
-                                    if (newIndex === -1 && overId === cell.id) {
-                                        newIndex = cell.items.length - 1;
-                                    }
-
-                                    if (oldIndex !== -1 && newIndex !== -1) {
-                                        return { ...cell, items: arrayMove(cell.items, oldIndex, newIndex) };
-                                    }
-                                }
-                                
-                                // Recurse
-                                const newItems = cell.items.map(i => {
-                                    if (i.type === ComponentType.Row || i.type === ComponentType.Container) {
-                                        const updatedNested = updateRecursively([i as RowItem]);
-                                        return updatedNested[0];
-                                    }
-                                    return i;
-                                });
-                                
-                                return { ...cell, items: newItems };
-                            });
-                            
-                            return { ...row, cells: newCells };
-                        });
-                    };
-                    return { ...prev, rows: updateRecursively(prev.rows) };
-                });
-            }
-        } 
-        // 2. Moving between DIFFERENT containers
-        else {
-            const [treeWithoutItem, movedItem] = removeItem(rows, activeId);
-            if (movedItem) {
-                // Insert into new location
-                const newTree = insertItem(treeWithoutItem, movedItem, overId);
-                // insertItem can't place some drops (a non-row on the canvas root, or a container onto
-                // something inside itself). Keep the tree as it was rather than losing the item.
-                if (!findItem(newTree, activeId)) return;
-                setBuilderState(prev => ({...prev, rows: newTree}));
-            }
-        }
-    }
-  };
-  
-  const handleUpdateItem = (id: string, updates: Partial<SelectableItem>) => {
-    setBuilderState(prev => ({...prev, rows: updateItem(prev.rows, id, updates)}));
-  };
-
-  const handleSetRows = (newRows: RowItem[]) => {
-      setBuilderState(prev => ({...prev, rows: newRows}));
-  }
-
-  const handleDeleteItem = (id: string) => {
-    setBuilderState(prev => ({...prev, rows: removeItem(prev.rows, id)[0] as RowItem[]}));
-    if (selectedItemId === id) setSelectedItemId(null);
-  };
-  
-  const handleConfirmSave = (name: string) => {
-      onSaveTemplate(name);
-      setIsSaveModalOpen(false);
-      alert(`Template "${name}" saved!`);
-  };
-
-  const handleOpenWysiwyg = (initialContent: string, onSave: (content: string) => void) => {
-      setWysiwygState({ content: initialContent, onSave });
-  };
-
-  const selectedItem = findItem(rows, selectedItemId || '');
-  const activeItem = findItem(rows, activeId || '');
-  const isSidebarComponent = SIDEBAR_COMPONENTS.some(c => c.type === activeId);
-  
-  const collisionDetectionStrategy: CollisionDetection = useCallback(
-    (args) => {
-      // First, try pointerWithin to handle small targets better
-      const pointerCollisions = pointerWithin(args);
-      if (pointerCollisions.length > 0) {
-        return pointerCollisions;
-      }
-      // Fallback to rectIntersection
-      return rectIntersection(args);
-    },
-    []
+  const leftPanel = (
+    <>
+      <div className="seg flex" role="tablist" aria-label="Panel">
+        <button type="button" role="tab" aria-selected={leftTab === 'add'} className="seg-btn flex-1" onClick={() => setLeftTab('add')}>
+          <PlusIcon /> Add
+        </button>
+        <button type="button" role="tab" aria-selected={leftTab === 'layers'} className="seg-btn flex-1" onClick={() => setLeftTab('layers')}>
+          <LayersIcon /> Layers
+        </button>
+      </div>
+      <div className="mt-4" role="tabpanel">
+        {leftTab === 'add' ? (
+          <AddPanel onAdd={addItem} />
+        ) : (
+          <LayerPanel
+            rows={rows}
+            selectedItemId={selectedItemId}
+            setSelectedItemId={id => {
+              setSelectedItemId(id);
+              setMobileSheet(null);
+            }}
+            updateItem={(id, updates) => setRows(current => updateItem(current, id, updates))}
+            setRows={newRows => setRows(() => newRows)}
+          />
+        )}
+      </div>
+    </>
   );
 
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collisionDetectionStrategy}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-    >
-      <div className="space-y-6">
-        <div className="bg-[--surface] p-6 rounded-[--radius] shadow-[--shadow-1] flex flex-wrap items-center justify-between gap-6 border border-[--border-color] transition-all duration-300" data-glass>
-            <h2 className="text-xl font-black">{mode === 'bulk' ? 'Design Signature Template' : 'Design Your Signature'}</h2>
-            <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <button onClick={undo} disabled={!canUndo} title="Undo" className="btn btn-icon btn-secondary">
-                      <UndoIcon />
-                  </button>
-                  <button onClick={redo} disabled={!canRedo} title="Redo" className="btn btn-icon btn-secondary">
-                      <RedoIcon />
-                  </button>
-                </div>
-                <div className="h-8 w-px bg-[--border-color] mx-2"></div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button onClick={() => setIsTemplateLibraryOpen(true)} className="btn btn-secondary">
-                      Load Template
-                  </button>
-                   <button onClick={() => setIsSaveModalOpen(true)} className="btn btn-secondary">
-                      Save as Template
-                  </button>
-                  <button onClick={onComplete} className="btn btn-primary">
-                      {actionButtonText}
-                  </button>
-                </div>
-            </div>
+  const settingsPanel = selectedItem ? (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        {(() => {
+          const Icon = TYPE_META[selectedItem.type]?.icon;
+          return Icon ? <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-muted text-ink"><Icon size={16} /></span> : null;
+        })()}
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold text-ink">{labelOf(selectedItem)}</h2>
+          <p className="text-[12px] text-ink-3">{typeLabel(selectedItem)}</p>
         </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <div className="lg:col-span-2">
-                <Sidebar 
-                    rows={rows} 
-                    selectedItemId={selectedItemId} 
-                    setSelectedItemId={setSelectedItemId} 
-                    updateItem={handleUpdateItem}
-                    setRows={handleSetRows}
-                />
-            </div>
-            <div className="lg:col-span-6">
-              <div className="bg-[--surface] rounded-[--radius] shadow-[--shadow-2] p-6 min-h-[400px] flex flex-col border border-[--border-color] transition-all duration-300" data-glass>
-                  <div className="flex flex-wrap justify-between items-center mb-6 border-b border-[--border-color] pb-4 gap-4">
-                      <h2 className="text-lg font-bold">Canvas</h2>
-                      <div className="flex items-center gap-4 flex-wrap">
-                          <div className="flex items-center gap-2">
-                             <label className="text-sm font-semibold opacity-70">Border:</label>
-                             <input type="number" value={tableProperties.border} onChange={e => setBuilderState(p => ({...p, tableProperties: {...p.tableProperties, border: Number(e.target.value)}}))} className="input-field w-16 px-2 py-1" min="0" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                             <label className="text-sm font-semibold opacity-70">Spacing:</label>
-                             <input type="number" value={tableProperties.cellSpacing} onChange={e => setBuilderState(p => ({...p, tableProperties: {...p.tableProperties, cellSpacing: Number(e.target.value)}}))} className="input-field w-16 px-2 py-1" min="0" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                              <label className="text-sm font-semibold opacity-70">Max Width:</label>
-                              <input type="number" value={maxWidth} onChange={e => handleMaxWidthChange(Number(e.target.value))} className="input-field w-20 px-2 py-1" />
-                              <span className="text-sm opacity-50 font-bold">px</span>
-                          </div>
-                      </div>
-                  </div>
-                  <div className="overflow-x-auto -mx-4 px-4 flex-grow">
-                    <div className="rounded-[--radius] bg-[--surface-secondary] border border-[--border-color] h-full transition-all duration-300 p-2">
-                      <Canvas
-                        rows={rows}
-                        selectedItemId={selectedItemId}
-                        setSelectedItemId={setSelectedItemId}
-                        deleteItem={handleDeleteItem}
-                        tableProperties={tableProperties}
-                        maxWidth={maxWidth}
-                      />
-                    </div>
-                  </div>
-              </div>
-              <div className="mt-8">
-                  {/* With CSV data the preview HTML is filled in with the first row, so parsing it back would
-                      replace the template's mappings with that row's values. HTML editing is read-only then. */}
-                  <Preview items={rows} maxWidth={maxWidth} tableProperties={tableProperties} customFonts={customFonts} data={csvHeaders.length > 0 ? csvData[0] : undefined} onHtmlUpdate={csvHeaders.length > 0 ? undefined : handleHtmlUpdate} />
-                   {htmlError && (
-                    <div className="mt-4 p-4 bg-[--danger-surface] border border-[--danger] text-[--danger-text] rounded-[--radius] text-sm">
-                        <strong className="block mb-1">HTML Error:</strong> {htmlError}
-                    </div>
-                   )}
-              </div>
-            </div>
-            <div className="lg:col-span-4">
-              <div className="sticky top-28">
-                <PropertiesPanel
-                    item={selectedItem}
-                    updateItem={handleUpdateItem}
-                    csvHeaders={csvHeaders}
-                    maxWidth={maxWidth}
-                    savedColors={savedColors}
-                    setSavedColors={setSavedColors}
-                    customFonts={customFonts}
-                    setCustomFonts={setCustomFonts}
-                    onOpenWysiwyg={handleOpenWysiwyg}
-                    mode={mode}
-                    tableProperties={tableProperties}
-                />
-              </div>
-            </div>
-        </div>
+        <button type="button" className="btn btn-quiet btn-icon btn-sm" aria-label="Done, deselect" title="Done (Esc)" onClick={() => setSelectedItemId(null)}>
+          <CloseIcon />
+        </button>
       </div>
-       <DragOverlay>
-        {activeId ? (
-            isSidebarComponent ? 
-              <SidebarItem component={{ type: activeId as ComponentType, label: SIDEBAR_COMPONENTS.find(c => c.type === activeId)?.label || '' }} /> :
-            activeItem?.type === 'row' || activeItem?.type === 'container' ?
-              <div className="bg-[--surface] p-4 shadow-[--shadow-2] rounded-[--radius] border border-[--border-color] font-bold text-[--primary]">{activeItem.displayName || (activeItem?.type === 'row' ? 'Row' : 'Container')}</div> :
-            activeItem ?
-             <div className="bg-[--surface] p-4 shadow-[--shadow-2] rounded-[--radius] border border-[--border-color] font-bold text-[--primary]">{activeItem.displayName || 'Component'}</div> :
-            null
-        ) : null}
-      </DragOverlay>
+      <PropertiesPanel
+        item={selectedItem}
+        updateItem={(id, updates) => setRows(current => updateItem(current, id, updates))}
+        csvHeaders={[]}
+        maxWidth={maxWidth}
+        savedColors={savedColors}
+        setSavedColors={setSavedColors}
+        customFonts={customFonts}
+        setCustomFonts={setCustomFonts}
+        onOpenWysiwyg={(content, onSave) => setWysiwyg({ content, onSave })}
+        mode={mode}
+        tableProperties={tableProperties}
+      />
+      <button type="button" className="btn btn-quiet btn-danger self-start !px-2" onClick={() => deleteItem(selectedItem.id)}>
+        <TrashIcon /> Delete “{labelOf(selectedItem)}”
+      </button>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-[15px] font-semibold text-ink">Signature settings</h2>
+        <p className="field-help">Select any part of the signature to change it.</p>
+      </div>
+      <div>
+        <label htmlFor="sig-width" className="field-label">Width (px)</label>
+        <input id="sig-width" type="number" min={240} max={900} className="input-field" value={maxWidth} onChange={e => handleMaxWidthChange(Number(e.target.value))} />
+        <p className="field-help">Up to 600 fits most email apps. Columns resize to match.</p>
+      </div>
+      <div>
+        <label htmlFor="sig-gap" className="field-label">Gap between rows and columns (px)</label>
+        <input id="sig-gap" type="number" min={0} className="input-field" value={tableProperties.cellSpacing} onChange={e => setBuilderState(p => ({ ...p, tableProperties: { ...p.tableProperties, cellSpacing: Math.max(0, Number(e.target.value)) } }))} />
+      </div>
+      <div>
+        <label htmlFor="sig-border" className="field-label">Border around the signature (px)</label>
+        <input id="sig-border" type="number" min={0} className="input-field" value={tableProperties.border} onChange={e => setBuilderState(p => ({ ...p, tableProperties: { ...p.tableProperties, border: Math.max(0, Number(e.target.value)) } }))} />
+      </div>
+      <div className="notice notice-info flex-col gap-1">
+        <p className="font-medium text-ink">Shortcuts</p>
+        <p>⌘Z undo · ⇧⌘Z redo · ⌘D duplicate · Delete removes · Esc selects the part around it</p>
+      </div>
+    </div>
+  );
 
-      {isTemplateLibraryOpen && (
+  const fieldsValue = fields;
+
+  return (
+    <FieldProvider value={fieldsValue}>
+      <CanvasContext.Provider value={canvasActions}>
+        <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveDragId(null)}>
+          <div className="flex flex-col lg:flex-row lg:h-[calc(100dvh-57px)]">
+            {isDesktop && (
+              <aside aria-label="Add parts and layers" className="w-[272px] flex-none overflow-y-auto border-r border-line bg-surface p-4">
+                {leftPanel}
+              </aside>
+            )}
+
+            <main className="relative min-w-0 flex-1 overflow-y-auto bg-canvas px-3 pb-28 pt-4 sm:px-6 lg:pb-10" style={{ isolation: 'isolate' }}>
+              <div className="mx-auto flex max-w-[760px] flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="seg" role="group" aria-label="Preview size">
+                      <button type="button" className="seg-btn" aria-pressed={device === 'computer'} onClick={() => setDevice('computer')}>
+                        <MonitorIcon /> Computer
+                      </button>
+                      <button type="button" className="seg-btn" aria-pressed={device === 'phone'} onClick={() => setDevice('phone')}>
+                        <PhoneDeviceIcon /> Phone
+                      </button>
+                    </div>
+                    {toolbarStart}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {templateLabel}
+                    <button type="button" className="btn btn-sm btn-quiet" onClick={() => setLibraryOpen(true)}>
+                      <FolderIcon /> Templates
+                    </button>
+                    <button type="button" className="btn btn-sm btn-quiet" onClick={() => setSaveOpen(true)} disabled={rows.length === 0}>
+                      <BookmarkIcon /> Save as template
+                    </button>
+                  </div>
+                </div>
+
+                {device === 'computer' ? (
+                  <div className="paper overflow-hidden">
+                    <div className="flex items-center gap-2 border-b border-[#EEF0F3] px-5 py-2.5 text-[12px] text-[#5F6672] sm:px-7">
+                      <MailIcon size={14} /> Example email: this is how people will see your signature
+                    </div>
+                    <div className="px-5 font-[Arial,Helvetica,sans-serif] text-[13px] text-[#374151] sm:px-7">
+                      <div className="flex gap-3 border-b border-[#EEF0F3] py-2.5"><span className="w-14 text-[#6B7280]">To</span>Sam Lee</div>
+                      <div className="flex gap-3 border-b border-[#EEF0F3] py-2.5"><span className="w-14 text-[#6B7280]">Subject</span>Following up on today’s call</div>
+                    </div>
+                    <div className="px-5 pb-10 pt-6 sm:px-7" style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 15, lineHeight: 1.55, color: '#1F2937' }}>
+                      <p className="mb-3">Hi Sam,</p>
+                      <p className="mb-3">Thanks for your time today. I’ve attached the proposal we talked about, and I’m happy to walk you through it whenever suits you.</p>
+                      <p>Best regards,</p>
+                      <div className="-mx-1 mt-4 overflow-x-auto px-1 pb-2 pt-12">
+                        <Canvas rows={rows} maxWidth={maxWidth} onPickTemplate={() => setLibraryOpen(true)} />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mx-auto w-full max-w-[390px]">
+                    <div className="paper overflow-hidden">
+                      <div className="border-b border-[#EEF0F3] px-4 py-2.5 text-[12px] text-[#5F6672]">On a phone (375 px wide). Switch to Computer to edit.</div>
+                      <div className="overflow-x-auto px-4 pb-8 pt-5" style={{ width: '100%' }}>
+                        <div style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 15, color: '#1F2937' }} className="mb-6">Best regards,</div>
+                        <div dangerouslySetInnerHTML={{ __html: phonePreviewHtml }} />
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <p className="text-center text-[12px] text-ink-3">Click any part of the signature to edit it. ⌘Z undoes.</p>
+              </div>
+            </main>
+
+            {isDesktop && (
+              <aside aria-label="Settings for the selected part" className="w-[340px] flex-none overflow-y-auto border-l border-line bg-surface p-5">
+                {settingsPanel}
+              </aside>
+            )}
+          </div>
+
+          {!isDesktop && (
+            <>
+              {(mobileSheet || selectedItem) && (
+                <div className="fixed inset-x-0 bottom-16 z-30 max-h-[52vh] overflow-y-auto rounded-t-2xl border-t border-line bg-surface p-4 shadow-[var(--shadow-3)] sheet-animate-in" role="region" aria-label={mobileSheet ? 'Add parts and layers' : 'Settings for the selected part'}>
+                  <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-line-strong" aria-hidden="true" />
+                  {mobileSheet ? (
+                    <>
+                      <div className="mb-2 flex justify-end">
+                        <button type="button" className="btn btn-sm btn-quiet" onClick={() => setMobileSheet(null)}>Close</button>
+                      </div>
+                      {leftPanel}
+                    </>
+                  ) : (
+                    settingsPanel
+                  )}
+                </div>
+              )}
+              <nav aria-label="Editor tools" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[env(safe-area-inset-bottom)]">
+                {[
+                  { label: 'Add', icon: <PlusIcon size={20} />, onClick: () => { setLeftTab('add'); setMobileSheet(s => (s === 'add' ? null : 'add')); setSelectedItemId(null); }, pressed: mobileSheet === 'add' },
+                  { label: 'Layers', icon: <LayersIcon size={20} />, onClick: () => { setLeftTab('layers'); setMobileSheet(s => (s === 'layers' ? null : 'layers')); }, pressed: mobileSheet === 'layers' },
+                  { label: 'Undo', icon: <UndoIcon size={20} />, onClick: undo, disabled: !canUndo },
+                  { label: 'Redo', icon: <RedoIcon size={20} />, onClick: redo, disabled: !canRedo },
+                ].map(tool => (
+                  <button
+                    key={tool.label}
+                    type="button"
+                    onClick={tool.onClick}
+                    disabled={tool.disabled}
+                    aria-pressed={tool.pressed}
+                    className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${tool.pressed ? 'text-accent' : 'text-ink-2'} disabled:text-ink-3 disabled:opacity-50`}
+                  >
+                    {tool.icon}
+                    {tool.label}
+                  </button>
+                ))}
+              </nav>
+            </>
+          )}
+
+          <DragOverlay>
+            {activeDragId ? (
+              <div className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] font-medium text-ink shadow-[var(--shadow-3)]">{dragLabel}</div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      </CanvasContext.Provider>
+
+      {libraryOpen && (
         <TemplateLibrary
-            presets={presets}
-            userTemplates={savedTemplates}
-            onLoad={(template) => {
-                onLoadTemplate(template);
-                setIsTemplateLibraryOpen(false);
-            }}
-            onDelete={onDeleteTemplate}
-            onImport={onImportTemplates}
-            onClose={() => setIsTemplateLibraryOpen(false)}
-            theme={theme}
+          userTemplates={savedTemplates || []}
+          previewData={fields.data}
+          customFonts={customFonts}
+          onLoad={loadTemplate}
+          onDelete={id => setSavedTemplates?.(list => list.filter(t => t.id !== id))}
+          onImport={imported => {
+            const valid = imported.filter(t => t && typeof t.id === 'string' && typeof t.name === 'string' && Array.isArray(t.rows) && typeof t.maxWidth === 'number' && typeof t.tableProperties === 'object');
+            let added = 0;
+            setSavedTemplates?.(list => {
+              const next = [...list];
+              valid.forEach(t => {
+                if (!next.some(existing => existing.id === t.id)) {
+                  next.push(t);
+                  added++;
+                }
+              });
+              return next;
+            });
+            setTimeout(() => toast(added > 0 ? { message: `Imported ${added} template${added === 1 ? '' : 's'}.`, tone: 'success' } : { message: 'No new templates in that file. They may already be here.' }), 0);
+          }}
+          onClose={() => setLibraryOpen(false)}
         />
       )}
-      
-      {isSaveModalOpen && (
+      {saveOpen && (
         <SaveTemplateModal
-          onSave={handleConfirmSave}
-          onClose={() => setIsSaveModalOpen(false)}
-          theme={theme}
+          onClose={() => setSaveOpen(false)}
+          onSave={name => {
+            setSavedTemplates?.(list => [...list, { id: `user-${Date.now()}`, name, rows, maxWidth, tableProperties }]);
+            setSaveOpen(false);
+            toast({ message: `Saved “${name}” to your templates.`, tone: 'success' });
+          }}
         />
       )}
-
-      {wysiwygState && (
+      {wysiwyg && (
         <WysiwygEditor
-            initialContent={wysiwygState.content}
-            onSave={(newContent) => {
-                wysiwygState.onSave(newContent);
-                setWysiwygState(null);
-            }}
-            onClose={() => setWysiwygState(null)}
-            theme={theme}
+          initialContent={wysiwyg.content}
+          onSave={content => {
+            wysiwyg.onSave(content);
+            setWysiwyg(null);
+          }}
+          onClose={() => setWysiwyg(null)}
         />
       )}
-    </DndContext>
+    </FieldProvider>
   );
 }

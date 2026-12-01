@@ -10,11 +10,11 @@ interface BorderEditorProps {
 }
 
 const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <label className="block text-xs font-medium text-[--text-color-secondary] mb-1">{children}</label>
+  <label className="field-label !text-[12px]">{children}</label>
 );
 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = (props) => (
-  <input {...props} className="block w-full px-2 py-1 bg-[--surface] border border-[--border-color] rounded-md shadow-[--shadow-inset] placeholder-[--text-color-light] focus:outline-none focus:ring-[--primary] focus:border-[--primary] sm:text-sm transition-all duration-300" />
+  <input {...props} className="input-field" />
 );
 
 export function BorderEditor({ value, onChange, savedColors, setSavedColors }: BorderEditorProps) {
@@ -23,7 +23,7 @@ export function BorderEditor({ value, onChange, savedColors, setSavedColors }: B
     };
 
     return (
-        <div className="p-3 bg-[--surface-secondary] rounded-md border border-[--border-color] space-y-3 transition-all duration-300">
+        <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                  <div>
                     <Label>Top (px)</Label>
@@ -44,7 +44,7 @@ export function BorderEditor({ value, onChange, savedColors, setSavedColors }: B
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                 <div>
-                    <Label>Border Color</Label>
+                    <Label>Color</Label>
                     <ColorPicker
                         value={value.borderColor}
                         onChange={color => handleChange('borderColor', color)}
@@ -53,7 +53,7 @@ export function BorderEditor({ value, onChange, savedColors, setSavedColors }: B
                     />
                 </div>
                 <div>
-                    <Label>Radius (px)</Label>
+                    <Label>Corner rounding (px)</Label>
                     <Input type="number" min="0" value={value.borderRadius} onChange={e => handleChange('borderRadius', parseInt(e.target.value, 10) || 0)} />
                 </div>
             </div>

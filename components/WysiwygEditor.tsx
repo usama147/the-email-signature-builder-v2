@@ -1,160 +1,182 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { BoldIcon, ItalicIcon, UnderlineIcon, StrikethroughIcon, ListUlIcon, ListOlIcon, LinkIcon, AlignLeftIcon, AlignCenterIcon, AlignRightIcon, TextColorIcon } from './icons';
-import { useAnimateModal } from '../hooks/useAnimateModal';
-import { Theme } from '../App';
+import { Dialog } from './ui/Dialog';
 
 interface WysiwygEditorProps {
-    initialContent: string;
-    onSave: (newContent: string) => void;
-    onClose: () => void;
-    theme: Theme;
+  initialContent: string;
+  onSave: (newContent: string) => void;
+  onClose: () => void;
 }
 
-export function WysiwygEditor({ initialContent, onSave, onClose, theme }: WysiwygEditorProps) {
-    const editorRef = useRef<HTMLDivElement>(null);
-    const [activeFormats, setActiveFormats] = useState<Record<string, boolean>>({});
-    const { isClosing, modalAnimationClass, backdropAnimationClass, handleClose } = useAnimateModal(onClose, theme);
+const TOOLS: { command: string; label: string; icon: React.ReactNode }[][] = [
+  [
+    { command: 'bold', label: 'Bold', icon: <BoldIcon /> },
+    { command: 'italic', label: 'Italic', icon: <ItalicIcon /> },
+    { command: 'underline', label: 'Underline', icon: <UnderlineIcon /> },
+    { command: 'strikethrough', label: 'Strikethrough', icon: <StrikethroughIcon /> },
+  ],
+  [
+    { command: 'insertUnorderedList', label: 'Bulleted list', icon: <ListUlIcon /> },
+    { command: 'insertOrderedList', label: 'Numbered list', icon: <ListOlIcon /> },
+  ],
+  [
+    { command: 'justifyLeft', label: 'Align left', icon: <AlignLeftIcon /> },
+    { command: 'justifyCenter', label: 'Align center', icon: <AlignCenterIcon /> },
+    { command: 'justifyRight', label: 'Align right', icon: <AlignRightIcon /> },
+  ],
+];
 
-    // Set content imperatively on mount to avoid React re-renders wiping user input.
-    useEffect(() => {
-        if (editorRef.current) {
-            editorRef.current.innerHTML = initialContent;
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+/**
+ * Formatting for a text part. Uses the browser's built-in editing commands, which are old but still
+ * work everywhere and produce the simple HTML email apps understand.
+ */
+export function WysiwygEditor({ initialContent, onSave, onClose }: WysiwygEditorProps) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const savedRange = useRef<Range | null>(null);
+  const [active, setActive] = useState<Record<string, boolean>>({});
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('https://');
+  const [linkError, setLinkError] = useState('');
+  const linkId = useId();
 
-    const updateToolbarState = useCallback(() => {
-        const formats: Record<string, boolean> = {};
-        const commands: (keyof typeof formats)[] = [
-            'bold', 'italic', 'underline', 'strikethrough',
-            'insertUnorderedList', 'insertOrderedList',
-            'justifyLeft', 'justifyCenter', 'justifyRight'
-        ];
-        commands.forEach(command => {
-            formats[command] = document.queryCommandState(command);
-        });
-        setActiveFormats(formats);
-    }, []);
+  useEffect(() => {
+    if (editorRef.current) editorRef.current.innerHTML = initialContent;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => {
-        const editor = editorRef.current;
-        const handleSelectionChange = () => {
-            if (editor && document.getSelection() && editor.contains(document.getSelection()?.anchorNode)) {
-                updateToolbarState();
-            }
-        };
+  const refresh = useCallback(() => {
+    const next: Record<string, boolean> = {};
+    TOOLS.flat().forEach(t => {
+      try {
+        next[t.command] = document.queryCommandState(t.command);
+      } catch {
+        next[t.command] = false;
+      }
+    });
+    setActive(next);
+  }, []);
 
-        document.addEventListener('selectionchange', handleSelectionChange);
-        editor?.addEventListener('keyup', handleSelectionChange);
-        editor?.addEventListener('mouseup', handleSelectionChange);
-        editor?.addEventListener('focus', handleSelectionChange);
-
-        return () => {
-            document.removeEventListener('selectionchange', handleSelectionChange);
-            editor?.removeEventListener('keyup', handleSelectionChange);
-            editor?.removeEventListener('mouseup', handleSelectionChange);
-            editor?.removeEventListener('focus', handleSelectionChange);
-        };
-    }, [updateToolbarState]);
-
-    useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                handleClose();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [handleClose]);
-
-    const applyFormat = (command: string, value: string | null = null) => {
-        document.execCommand(command, false, value);
-        editorRef.current?.focus();
-        updateToolbarState();
+  useEffect(() => {
+    const onSelection = () => {
+      const selection = document.getSelection();
+      if (selection && editorRef.current?.contains(selection.anchorNode)) refresh();
     };
-    
-    const applyLink = () => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-            alert('Please select the text you want to link.');
-            return;
-        }
-        const url = prompt('Enter the URL:', 'https://');
-        if (url) {
-            applyFormat('createLink', url);
-        }
-    };
+    document.addEventListener('selectionchange', onSelection);
+    return () => document.removeEventListener('selectionchange', onSelection);
+  }, [refresh]);
 
-    const handleSave = () => {
-        if (editorRef.current) {
-            onSave(editorRef.current.innerHTML);
-        }
-    };
+  const apply = (command: string, value: string | null = null) => {
+    editorRef.current?.focus();
+    document.execCommand(command, false, value ?? undefined);
+    refresh();
+  };
 
-    const ToolbarButton: React.FC<{ command: string, children: React.ReactNode, onClick?: () => void }> = ({ command, children, onClick }) => (
-        <button
-            type="button"
-            onMouseDown={e => e.preventDefault()}
-            onClick={onClick || (() => applyFormat(command))}
-            className={`p-2 rounded-md transition-colors duration-200 ease-in-out hover:bg-[--border-color] ${activeFormats[command] ? 'bg-[--border-color] text-[--primary]' : 'text-[--text-color-secondary]'}`}
-            title={command.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}
-        >
-            {children}
-        </button>
-    );
+  const startLink = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !editorRef.current?.contains(selection.anchorNode)) {
+      setLinkError('Select the words you want to link first.');
+      setLinkOpen(true);
+      savedRange.current = null;
+      return;
+    }
+    savedRange.current = selection.getRangeAt(0).cloneRange();
+    setLinkError('');
+    setLinkOpen(true);
+  };
 
-    return (
-        <div className={`fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center p-4 modal-backdrop-blur ${backdropAnimationClass}`} style={{ zIndex: 9999 }}>
-            <div className={`bg-[--surface] rounded-lg shadow-[--shadow-2] w-full max-w-3xl flex flex-col max-h-[90vh] border border-[--border-color] ${modalAnimationClass}`} data-glass>
-                <div className="flex justify-between items-center p-4 border-b border-[--border-color]">
-                    <h3 className="text-lg font-semibold">Edit Content</h3>
-                    <button onClick={handleClose} className="text-2xl font-bold text-[--text-color-light] hover:text-[--text-color] transition-colors">&times;</button>
-                </div>
+  const confirmLink = () => {
+    if (!savedRange.current) {
+      setLinkOpen(false);
+      return;
+    }
+    const selection = window.getSelection();
+    editorRef.current?.focus();
+    selection?.removeAllRanges();
+    selection?.addRange(savedRange.current);
+    if (linkUrl.trim() && linkUrl.trim() !== 'https://') apply('createLink', linkUrl.trim());
+    setLinkOpen(false);
+    setLinkUrl('https://');
+  };
 
-                <div className="p-2 border-b border-[--border-color] flex flex-wrap items-center gap-1 bg-[--surface-secondary]">
-                    <ToolbarButton command="bold"><BoldIcon /></ToolbarButton>
-                    <ToolbarButton command="italic"><ItalicIcon /></ToolbarButton>
-                    <ToolbarButton command="underline"><UnderlineIcon /></ToolbarButton>
-                    <ToolbarButton command="strikethrough"><StrikethroughIcon /></ToolbarButton>
-
-                    <div className="h-6 w-px bg-[--border-color] mx-2"></div>
-
-                    <ToolbarButton command="insertUnorderedList"><ListUlIcon /></ToolbarButton>
-                    <ToolbarButton command="insertOrderedList"><ListOlIcon /></ToolbarButton>
-                    <ToolbarButton command="link" onClick={applyLink}><LinkIcon /></ToolbarButton>
-                    
-                    <div className="h-6 w-px bg-[--border-color] mx-2"></div>
-                    
-                    <ToolbarButton command="justifyLeft"><AlignLeftIcon /></ToolbarButton>
-                    <ToolbarButton command="justifyCenter"><AlignCenterIcon /></ToolbarButton>
-                    <ToolbarButton command="justifyRight"><AlignRightIcon /></ToolbarButton>
-
-                    <div className="h-6 w-px bg-[--border-color] mx-2"></div>
-                    
-                    <label title="Text Color" className="p-2 rounded-md hover:bg-[--border-color] cursor-pointer relative transition-colors duration-200">
-                        <input type="color" className="w-full h-full opacity-0 absolute inset-0 cursor-pointer" onChange={(e) => applyFormat('foreColor', e.target.value)} />
-                        <TextColorIcon />
-                    </label>
-                </div>
-
-                <div
-                    ref={editorRef}
-                    contentEditable="true"
-                    suppressContentEditableWarning={true}
-                    className="p-4 flex-grow overflow-y-auto focus:outline-none prose max-w-none min-h-[240px]"
-                />
-
-                <div className="p-4 border-t border-[--border-color] bg-[--surface-secondary] flex justify-end gap-3">
-                    <button onClick={handleClose} className="btn">
-                        Cancel
-                    </button>
-                    <button onClick={handleSave} className="btn btn-primary">
-                        Save Changes
-                    </button>
-                </div>
-            </div>
+  return (
+    <Dialog
+      title="Format text"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn btn-primary" onClick={() => editorRef.current && onSave(editorRef.current.innerHTML)}>Save</button>
+        </>
+      }
+    >
+      <div className="overflow-hidden rounded-[10px] border border-line">
+        <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1 border-b border-line bg-subtle p-1.5">
+          {TOOLS.map((group, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />}
+              {group.map(tool => (
+                <button
+                  key={tool.command}
+                  type="button"
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => apply(tool.command)}
+                  aria-label={tool.label}
+                  title={tool.label}
+                  aria-pressed={!!active[tool.command]}
+                  className={`flex h-8 w-8 items-center justify-center rounded-md ${active[tool.command] ? 'bg-accent-soft text-accent-soft-ink' : 'text-ink-2 hover:bg-muted hover:text-ink'}`}
+                >
+                  {tool.icon}
+                </button>
+              ))}
+            </React.Fragment>
+          ))}
+          <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={startLink} aria-label="Add a link" title="Add a link" className="flex h-8 w-8 items-center justify-center rounded-md text-ink-2 hover:bg-muted hover:text-ink">
+            <LinkIcon />
+          </button>
+          <label title="Text color" className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-muted hover:text-ink">
+            <span className="sr-only">Text color</span>
+            <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={e => apply('foreColor', e.target.value)} />
+            <TextColorIcon />
+          </label>
         </div>
-    );
+        {linkOpen && (
+          <div className="flex flex-wrap items-end gap-2 border-b border-line bg-surface p-3">
+            {linkError ? (
+              <p className="field-help !mt-0 flex-1" role="alert">{linkError}</p>
+            ) : (
+              <div className="min-w-[200px] flex-1">
+                <label htmlFor={linkId} className="field-label">Link address</label>
+                <input
+                  id={linkId}
+                  className="input-field"
+                  value={linkUrl}
+                  autoFocus
+                  onChange={e => setLinkUrl(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      confirmLink();
+                    }
+                  }}
+                />
+              </div>
+            )}
+            <button type="button" className="btn btn-sm" onClick={() => setLinkOpen(false)}>{linkError ? 'OK' : 'Cancel'}</button>
+            {!linkError && <button type="button" className="btn btn-sm btn-primary" onClick={confirmLink}>Add link</button>}
+          </div>
+        )}
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Text"
+          className="prose min-h-[200px] max-w-none bg-[#FFFFFF] p-4 text-[#1F2937] focus:outline-none"
+          style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 14 }}
+        />
+      </div>
+    </Dialog>
+  );
 }
